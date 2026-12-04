@@ -10,6 +10,15 @@ export default function AdminPricesPage() {
   const [prices, setPrices] = useState([]);
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
+  const [refPrices, setRefPrices] = useState([]);
+  const [refForm, setRefForm] = useState({
+    crop_id: "",
+    reference_type: "MSP / Official Reference",
+    price_inr_per_quintal: "",
+    source_name: "",
+    source_url: "",
+    effective_from: new Date().toISOString().slice(0, 10),
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -29,15 +38,18 @@ export default function AdminPricesPage() {
     setLoading(true);
     setError("");
     try {
-      const [pRes, cRes, mRes] = await Promise.all([
+      const [pRes, cRes, mRes, rRes] = await Promise.all([
         api.get("/api/admin/prices", { params: { verification_status: statusFilter || undefined, limit: 100 } }),
         api.get("/api/crops"),
         api.get("/api/mandis"),
+        api.get("/api/admin/reference-prices"),
       ]);
       setPrices(pRes.data);
       setCrops(cRes.data);
       setMandis(mRes.data);
+      setRefPrices(rRes.data);
       if (cRes.data.length > 0 && !form.crop_id) setForm((f) => ({ ...f, crop_id: cRes.data[0].id }));
+      if (cRes.data.length > 0 && !refForm.crop_id) setRefForm((f) => ({ ...f, crop_id: cRes.data[0].id }));
       if (mRes.data.length > 0 && !form.mandi_id) setForm((f) => ({ ...f, mandi_id: mRes.data[0].id }));
     } catch (err) {
       setError(getErrorMessage(err));
@@ -63,6 +75,32 @@ export default function AdminPricesPage() {
         verification_status: "verified",
       });
       showToast(`Price added! Alerts triggered: ${res.data.alerts_triggered}`);
+      loadData();
+    } catch (err) {
+      showToast(getErrorMessage(err), "error");
+    }
+  };
+
+  const handleAddReferencePrice = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/api/admin/reference-prices", {
+        ...refForm,
+        price_inr_per_quintal: Number(refForm.price_inr_per_quintal),
+        source_url: refForm.source_url || null,
+      });
+      showToast("Reference price saved with source citation.");
+      setRefForm((f) => ({ ...f, price_inr_per_quintal: "", source_name: "", source_url: "" }));
+      loadData();
+    } catch (err) {
+      showToast(getErrorMessage(err), "error");
+    }
+  };
+
+  const handleDeleteRef = async (id) => {
+    try {
+      await api.delete(`/api/admin/reference-prices/${id}`);
+      showToast("Reference price deleted.");
       loadData();
     } catch (err) {
       showToast(getErrorMessage(err), "error");
@@ -185,6 +223,91 @@ export default function AdminPricesPage() {
             </tbody>
           </table>
         </div>
+      </Card>
+
+      {/* Admin Reference / Support Price Management (Fair Price Meter) */}
+      <Card className="p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-[#174D35]">Reference / Support Prices (Fair Price Meter)</h3>
+          <p className="text-xs text-slate-500">
+            Enter verified official MSP or market benchmark prices with source citations (never hardcoded).
+          </p>
+        </div>
+        <form onSubmit={handleAddReferencePrice} className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Crop</label>
+            <select
+              value={refForm.crop_id}
+              onChange={(e) => setRefForm({ ...refForm, crop_id: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+            >
+              {crops.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Type</label>
+            <input
+              type="text"
+              required
+              value={refForm.reference_type}
+              onChange={(e) => setRefForm({ ...refForm, reference_type: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Price (₹/qtl)</label>
+            <input
+              type="number"
+              min={1}
+              required
+              value={refForm.price_inr_per_quintal}
+              onChange={(e) => setRefForm({ ...refForm, price_inr_per_quintal: e.target.value })}
+              placeholder="e.g. 2300"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Source Name *</label>
+            <input
+              type="text"
+              required
+              value={refForm.source_name}
+              onChange={(e) => setRefForm({ ...refForm, source_name: e.target.value })}
+              placeholder="e.g. CACP / GOI MSP"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Source URL</label>
+            <input
+              type="url"
+              value={refForm.source_url}
+              onChange={(e) => setRefForm({ ...refForm, source_url: e.target.value })}
+              placeholder="https://..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
+          <button type="submit" className="py-2 px-4 rounded-xl bg-[#174D35] text-white text-xs font-semibold hover:bg-[#238653]">
+            Add Reference
+          </button>
+        </form>
+
+        {refPrices.length > 0 && (
+          <div className="divide-y divide-slate-100 text-xs">
+            {refPrices.map((rp) => (
+              <div key={rp.id} className="py-2 flex items-center justify-between gap-2">
+                <span>
+                  <strong>{rp.crop_name}</strong> • {rp.reference_type}: {formatINR(rp.price_inr_per_quintal)}/qtl ({rp.source_name}, {formatDate(rp.effective_from)})
+                </span>
+                <button onClick={() => handleDeleteRef(rp.id)} className="text-red-600 font-semibold hover:underline">
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );

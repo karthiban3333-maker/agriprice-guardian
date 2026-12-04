@@ -3,6 +3,7 @@ import { Search, ArrowUpDown } from "lucide-react";
 import api from "../../services/api";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState, DataSourceBanner } from "../../components/UI";
+import FairPriceMeter from "../../components/FairPriceMeter";
 
 export default function MarketPricesPage() {
   const [prices, setPrices] = useState([]);
@@ -158,6 +159,8 @@ export default function MarketPricesPage() {
           </button>
         </div>
       </Card>
+
+      {cropId && <FairPriceMeter cropId={cropId} mandiId={mandiId} />}
 
       {loading ? (
         <LoadingState />

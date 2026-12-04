@@ -269,6 +269,54 @@ class AgriPriceGuardianTests(unittest.TestCase):
             self.assertEqual(r_fail.json()["risk_level"], "Unavailable")
             self.assertEqual(r_fail.json()["summary"], "Weather data unavailable")
 
+    def test_09_fair_price_meter_and_reference_prices(self):
+        crops = self.client.get("/api/crops").json()
+        cid = crops[0]["id"]
+
+        # 1. Fair meter returns real 30-day comparison
+        fm = self.client.get("/api/prices/fair-meter", params={"crop_id": cid, "days": 30})
+        self.assertEqual(fm.status_code, 200)
+        fm_data = fm.json()
+        self.assertTrue(fm_data["has_enough_data"])
+        self.assertIn(fm_data["status"], ("Above recent average", "Near recent average", "Below recent average"))
+        self.assertIsNone(fm_data["reference_price"])  # Not hardcoded!
+
+        # 2. Farmer cannot create reference prices (403)
+        r_forbid = self.client.post(
+            "/api/admin/reference-prices",
+            headers=self.farmer_headers,
+            json={
+                "crop_id": cid,
+                "reference_type": "MSP",
+                "price_inr_per_quintal": 2300,
+                "source_name": "CACP",
+                "effective_from": "2026-10-01",
+            },
+        )
+        self.assertEqual(r_forbid.status_code, 403)
+
+        # 3. Admin creates reference price -> appears in fair meter
+        r_ref = self.client.post(
+            "/api/admin/reference-prices",
+            headers=self.admin_headers,
+            json={
+                "crop_id": cid,
+                "reference_type": "MSP Benchmark",
+                "price_inr_per_quintal": 2300,
+                "source_name": "Admin Verified Reference",
+                "effective_from": "2026-10-01",
+            },
+        )
+        self.assertEqual(r_ref.status_code, 201)
+        ref_id = r_ref.json()["id"]
+
+        fm2 = self.client.get("/api/prices/fair-meter", params={"crop_id": cid}).json()
+        self.assertIsNotNone(fm2["reference_price"])
+        self.assertEqual(fm2["reference_price"]["price_inr_per_quintal"], 2300.0)
+
+        # Cleanup
+        self.client.delete(f"/api/admin/reference-prices/{ref_id}", headers=self.admin_headers)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

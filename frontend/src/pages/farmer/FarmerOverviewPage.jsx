@@ -26,6 +26,7 @@ import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, StatCard, SkeletonDashboard, ErrorState, DataSourceBanner } from "../../components/UI";
 import TiltCard from "../../components/TiltCard";
 import { StaggerGrid, StaggerItem, AnimatedNumber } from "../../components/MotionPrimitives";
+import FairPriceMeter from "../../components/FairPriceMeter";
 
 export default function FarmerOverviewPage() {
   const { user } = useAuth();
@@ -161,6 +162,11 @@ export default function FarmerOverviewPage() {
           </StaggerGrid>
         )}
       </div>
+
+      {/* Fair Price Meter for primary selected crop */}
+      {(data.selected_crops[0]?.crop_id || best?.crop_id) && (
+        <FairPriceMeter cropId={data.selected_crops[0]?.crop_id || best?.crop_id} />
+      )}
 
       {/* Chart & Map */}
       <div className="grid lg:grid-cols-2 gap-6">

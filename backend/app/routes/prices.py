@@ -1,11 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 
 from app.database import get_db
-from app.models.models import MarketPrice, Crop, Mandi
+from app.models.models import MarketPrice, Crop, Mandi, ReferencePrice
 from app.schemas.schemas import MarketPriceOut
 from app.services.geo import haversine_km, estimate_default_transport_cost
 
@@ -227,4 +227,89 @@ def compare_mandi_prices(
         "quantity_quintals": quantity,
         "ranking_basis": "Ranked by Estimated Net Return (INR) = Quantity × (Modal Price − Estimated Transport − Other Expenses)",
         "markets": comparisons,
+    }
+
+
+@router.get("/fair-meter")
+def get_fair_price_meter(
+    crop_id: str,
+    mandi_id: Optional[str] = None,
+    days: int = Query(30, ge=7, le=180),
+    db: Session = Depends(get_db),
+):
+    crop = db.query(Crop).filter(Crop.id == crop_id).first()
+    if not crop:
+        raise HTTPException(status_code=404, detail="Crop not found.")
+
+    cutoff = date.today() - timedelta(days=days)
+    q = db.query(MarketPrice).filter(
+        MarketPrice.crop_id == crop_id,
+        MarketPrice.verification_status == "verified",
+        MarketPrice.price_date >= cutoff,
+    )
+    if mandi_id:
+        q = q.filter(MarketPrice.mandi_id == mandi_id)
+
+    rows = q.order_by(desc(MarketPrice.price_date)).all()
+
+    ref_row = (
+        db.query(ReferencePrice)
+        .filter(ReferencePrice.crop_id == crop_id)
+        .order_by(desc(ReferencePrice.effective_from), desc(ReferencePrice.created_at))
+        .first()
+    )
+    reference_price = (
+        {
+            "id": ref_row.id,
+            "reference_type": ref_row.reference_type,
+            "price_inr_per_quintal": ref_row.price_inr_per_quintal,
+            "source_name": ref_row.source_name,
+            "source_url": ref_row.source_url,
+            "effective_from": ref_row.effective_from.isoformat(),
+        }
+        if ref_row
+        else None
+    )
+
+    if len(rows) < 5:
+        return {
+            "crop": {"id": crop.id, "name": crop.name, "name_ta": crop.name_ta},
+            "has_enough_data": False,
+            "status": "Insufficient data",
+            "message": f"Only {len(rows)} verified record(s) in the last {days} days; at least 5 records are required.",
+            "period_days": days,
+            "observations_count": len(rows),
+            "current_price": rows[0].modal_price if rows else None,
+            "recent_avg_price": None,
+            "pct_vs_avg": None,
+            "reference_price": reference_price,
+        }
+
+    current_price = float(rows[0].modal_price)
+    recent_avg = sum(float(r.modal_price) for r in rows) / len(rows)
+    pct_vs_avg = ((current_price - recent_avg) / recent_avg) * 100.0 if recent_avg > 0 else 0.0
+
+    if pct_vs_avg >= 4.0:
+        status_label = "Above recent average"
+    elif pct_vs_avg <= -4.0:
+        status_label = "Below recent average"
+    else:
+        status_label = "Near recent average"
+
+    return {
+        "crop": {"id": crop.id, "name": crop.name, "name_ta": crop.name_ta},
+        "has_enough_data": True,
+        "status": status_label,
+        "message": f"Latest modal ₹{current_price:,.0f}/qtl is {pct_vs_avg:+.1f}% vs {days}-day average ₹{recent_avg:,.0f}/qtl ({len(rows)} records).",
+        "period_days": days,
+        "observations_count": len(rows),
+        "latest_date": rows[0].price_date.isoformat(),
+        "source": rows[0].source,
+        "data_category": rows[0].data_category,
+        "current_price": round(current_price, 2),
+        "recent_avg_price": round(recent_avg, 2),
+        "min_observed": round(min(float(r.modal_price) for r in rows), 2),
+        "max_observed": round(max(float(r.modal_price) for r in rows), 2),
+        "pct_vs_avg": round(pct_vs_avg, 2),
+        "reference_price": reference_price,
     }

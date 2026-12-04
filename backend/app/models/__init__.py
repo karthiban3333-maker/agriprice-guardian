@@ -11,6 +11,7 @@ from app.models.models import (
     Prediction,
     DataImport,
     WeatherCache,
+    ReferencePrice,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "Prediction",
     "DataImport",
     "WeatherCache",
+    "ReferencePrice",
 ]

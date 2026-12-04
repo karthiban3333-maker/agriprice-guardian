@@ -221,6 +221,27 @@ CREATE TABLE IF NOT EXISTS public.weather_cache (
     fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ----------------------------------------------------------------------------
+-- 12. REFERENCE_PRICES (Admin-managed reference / support prices with source)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.reference_prices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
+    reference_type TEXT NOT NULL DEFAULT 'MSP / Reference',
+    price_inr_per_quintal NUMERIC(10, 2) NOT NULL CHECK (price_inr_per_quintal > 0),
+    source_name TEXT NOT NULL,
+    source_url TEXT,
+    effective_from DATE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.reference_prices ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated read reference prices" ON public.reference_prices
+    FOR SELECT USING (auth.role() = 'authenticated' OR TRUE);
+CREATE POLICY "Admins manage reference prices" ON public.reference_prices
+    FOR ALL USING (public.is_admin());
+
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES FOR SUPABASE
 -- ============================================================================

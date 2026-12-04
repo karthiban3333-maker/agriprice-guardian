@@ -328,3 +328,27 @@ class AdvisorRequest(BaseModel):
     max_distance_km: float = Field(150.0, ge=1.0, le=1000.0)
     min_uplift_pct: float = Field(0.03, ge=0.0, le=0.5)
     min_uplift_per_quintal: float = Field(1.0, ge=0.0, le=1000.0)
+
+
+# ============================================================================
+# REFERENCE PRICE (FAIR PRICE METER) SCHEMAS
+# ============================================================================
+class ReferencePriceCreate(BaseModel):
+    crop_id: str
+    reference_type: str = Field("MSP / Official Reference", min_length=2, max_length=100)
+    price_inr_per_quintal: float = Field(..., gt=0)
+    source_name: str = Field(..., min_length=2, max_length=200)
+    source_url: Optional[str] = Field(None, max_length=500)
+    effective_from: date
+
+
+class ReferencePriceOut(BaseModel):
+    id: str
+    crop_id: str
+    crop_name: Optional[str] = None
+    reference_type: str
+    price_inr_per_quintal: float
+    source_name: str
+    source_url: Optional[str]
+    effective_from: date
+    created_at: datetime

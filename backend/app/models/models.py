@@ -231,3 +231,18 @@ class WeatherCache(Base):
     mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), primary_key=True)
     payload_json = Column(Text, nullable=False)
     fetched_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class ReferencePrice(Base):
+    __tablename__ = "reference_prices"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
+    reference_type = Column(String(100), nullable=False, default="MSP / Reference")
+    price_inr_per_quintal = Column(Float, nullable=False)
+    source_name = Column(String(200), nullable=False)
+    source_url = Column(String(500), nullable=True)
+    effective_from = Column(Date, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    crop = relationship("Crop")

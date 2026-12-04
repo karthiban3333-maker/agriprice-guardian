@@ -16,6 +16,7 @@ from app.models.models import (
     PriceAlert,
     Notification,
     DataImport,
+    ReferencePrice,
 )
 from app.schemas.schemas import (
     ProfileOut,
@@ -30,6 +31,8 @@ from app.schemas.schemas import (
     ManualPriceCreate,
     PriceVerifyRequest,
     MarketPriceOut,
+    ReferencePriceCreate,
+    ReferencePriceOut,
 )
 from app.services.alert_engine import evaluate_alerts_for_price
 from app.services.csv_importer import import_prices_from_csv
@@ -493,3 +496,65 @@ def admin_monitor_alerts(
         for n in notifications
     ]
     return {"alerts": alert_list, "recent_notifications": notif_list}
+
+
+@router.get("/reference-prices", response_model=List[ReferencePriceOut])
+def admin_list_reference_prices(
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(ReferencePrice, Crop).join(Crop, ReferencePrice.crop_id == Crop.id).order_by(desc(ReferencePrice.created_at)).all()
+    return [
+        ReferencePriceOut(
+            id=rp.id,
+            crop_id=rp.crop_id,
+            crop_name=c.name,
+            reference_type=rp.reference_type,
+            price_inr_per_quintal=rp.price_inr_per_quintal,
+            source_name=rp.source_name,
+            source_url=rp.source_url,
+            effective_from=rp.effective_from,
+            created_at=rp.created_at,
+        )
+        for rp, c in rows
+    ]
+
+
+@router.post("/reference-prices", response_model=ReferencePriceOut, status_code=status.HTTP_201_CREATED)
+def admin_create_reference_price(
+    payload: ReferencePriceCreate,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    crop = db.query(Crop).filter(Crop.id == payload.crop_id).first()
+    if not crop:
+        raise HTTPException(status_code=404, detail="Crop not found.")
+    rp = ReferencePrice(**payload.model_dump())
+    db.add(rp)
+    db.commit()
+    db.refresh(rp)
+    return ReferencePriceOut(
+        id=rp.id,
+        crop_id=rp.crop_id,
+        crop_name=crop.name,
+        reference_type=rp.reference_type,
+        price_inr_per_quintal=rp.price_inr_per_quintal,
+        source_name=rp.source_name,
+        source_url=rp.source_url,
+        effective_from=rp.effective_from,
+        created_at=rp.created_at,
+    )
+
+
+@router.delete("/reference-prices/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def admin_delete_reference_price(
+    id: str,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rp = db.query(ReferencePrice).filter(ReferencePrice.id == id).first()
+    if not rp:
+        raise HTTPException(status_code=404, detail="Reference price not found.")
+    db.delete(rp)
+    db.commit()
+    return None
