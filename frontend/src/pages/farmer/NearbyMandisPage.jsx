@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
-import { Navigation, MapPin, AlertTriangle, CheckCircle2, Info, X, CloudRain } from "lucide-react";
+import { Navigation, X, CloudRain, Box, Map as MapIcon } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { DISTRICT_COORDS, formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState } from "../../components/UI";
+
+const Mandi3DMap = lazy(() => import("../../components/Mandi3DMap"));
 
 function MapRecenter({ lat, lng }) {
   const map = useMap();
@@ -25,6 +28,7 @@ const MARKER_COLORS = {
 export default function NearbyMandisPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { canRenderHeavy3D, isMobileViewport, effectsDisabled, tabVisible, webglSupported } = usePreferences();
 
   const [crops, setCrops] = useState([]);
   const [selectedCrop, setSelectedCrop] = useState("");
@@ -39,6 +43,8 @@ export default function NearbyMandisPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [detailMandi, setDetailMandi] = useState(null);
+  const [mapMode, setMapMode] = useState(() => (canRenderHeavy3D && !isMobileViewport ? "3d" : "2d"));
+  const [selectedMandiId, setSelectedMandiId] = useState(null);
 
   useEffect(() => {
     api.get("/api/crops").then((res) => {
@@ -117,12 +123,46 @@ export default function NearbyMandisPage() {
             Straight-line Haversine distance &amp; net-return market markers (no fabricated live road traffic).
           </p>
         </div>
-        <button
-          onClick={handleUseBrowserGPS}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc]"
-        >
-          <Navigation className="w-4 h-4" /> Use Browser GPS
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setMapMode("2d")}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
+                mapMode === "2d" || !webglSupported || effectsDisabled
+                  ? "bg-[#174D35] text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" /> 2D Leaflet
+            </button>
+            <button
+              type="button"
+              disabled={!webglSupported || effectsDisabled}
+              onClick={() => setMapMode("3d")}
+              title={
+                !webglSupported
+                  ? "WebGL unavailable — using 2D Leaflet map"
+                  : effectsDisabled
+                  ? "Reduce effects is active — 3D map disabled"
+                  : "Interactive 3D Price Map"
+              }
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 ${
+                mapMode === "3d" && webglSupported && !effectsDisabled
+                  ? "bg-[#174D35] text-white"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" /> 3D Price Map
+            </button>
+          </div>
+          <button
+            onClick={handleUseBrowserGPS}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc]"
+          >
+            <Navigation className="w-4 h-4" /> Use Browser GPS
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -192,10 +232,32 @@ export default function NearbyMandisPage() {
         </span>
       </div>
 
-      {/* Interactive Leaflet Map */}
+      {/* Interactive 2D Leaflet or Lazy 3D Price Map (reserved height avoids CLS) */}
       <Card className="p-2 overflow-hidden">
-        <div className="h-[360px] w-full rounded-xl overflow-hidden">
-          <MapContainer center={[coords.lat, coords.lng]} zoom={9} style={{ height: "100%", width: "100%" }}>
+        {mapMode === "3d" && webglSupported && !effectsDisabled ? (
+          <Suspense
+            fallback={
+              <div className="h-[320px] sm:h-[400px] w-full rounded-xl bg-slate-100 flex items-center justify-center text-xs text-slate-500">
+                Loading 3D Price Map...
+              </div>
+            }
+          >
+            <Mandi3DMap
+              mandis={mandis}
+              farmerCoords={coords}
+              district={district}
+              selectedMandiId={selectedMandiId}
+              onSelectMandi={(id) => {
+                setSelectedMandiId(id);
+              }}
+              isMobile={isMobileViewport}
+              effectsDisabled={effectsDisabled}
+              tabVisible={tabVisible}
+            />
+          </Suspense>
+        ) : (
+          <div className="h-[320px] sm:h-[400px] w-full rounded-xl overflow-hidden">
+            <MapContainer center={[coords.lat, coords.lng]} zoom={9} style={{ height: "100%", width: "100%" }}>
             <MapRecenter lat={coords.lat} lng={coords.lng} />
             <TileLayer
               attribution="&copy; OpenStreetMap contributors"
@@ -247,8 +309,9 @@ export default function NearbyMandisPage() {
                 </CircleMarker>
               );
             })}
-          </MapContainer>
-        </div>
+            </MapContainer>
+          </div>
+        )}
       </Card>
 
       {/* Nearby Mandis List */}
@@ -314,12 +377,22 @@ export default function NearbyMandisPage() {
                   <span>
                     {m.price_date ? `${formatDate(m.price_date)} • ${m.source}` : "Awaiting data"}
                   </span>
-                  <button
-                    onClick={() => openMandiDetail(m.id)}
-                    className="text-[#238653] font-semibold hover:underline"
-                  >
-                    Details →
-                  </button>
+                  <div className="flex items-center gap-3">
+                    {mapMode === "3d" && (
+                      <button
+                        onClick={() => setSelectedMandiId(m.id)}
+                        className="text-[#174D35] font-semibold hover:underline"
+                      >
+                        Fly To
+                      </button>
+                    )}
+                    <button
+                      onClick={() => openMandiDetail(m.id)}
+                      className="text-[#238653] font-semibold hover:underline"
+                    >
+                      Details →
+                    </button>
+                  </div>
                 </div>
               </Card>
             );
