@@ -1,24 +1,19 @@
-import React, { Suspense, lazy } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
 import {
   MapPin,
   Calculator,
   TrendingUp,
   AlertTriangle,
-  BellRing,
   ArrowRight,
   CheckCircle2,
   ShieldCheck,
+  BellRing,
 } from "lucide-react";
 import PublicNavbar from "../../components/PublicNavbar";
 import LandingHeroStatic from "../../components/LandingHeroStatic";
-import { usePreferences } from "../../context/PreferencesContext";
-
-const LandingHero3D = lazy(() => import("../../components/LandingHero3D"));
 
 export default function LandingPage() {
-  const { canRenderHero3D, tabVisible, reduceEffects, setReduceEffects } = usePreferences();
-
   return (
     <div className="min-h-screen bg-[#F6F8F5] text-[#1D2B24]">
       <PublicNavbar />
@@ -58,23 +53,8 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="space-y-3">
-            {canRenderHero3D ? (
-              <Suspense fallback={<LandingHeroStatic />}>
-                <LandingHero3D tabVisible={tabVisible} />
-              </Suspense>
-            ) : (
-              <LandingHeroStatic />
-            )}
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setReduceEffects(!reduceEffects)}
-                className="text-[11px] text-emerald-100/80 hover:text-white underline"
-              >
-                {reduceEffects ? "Enable 3D & Motion Effects" : "Reduce Effects (Static 2D Mode)"}
-              </button>
-            </div>
+          <div>
+            <LandingHeroStatic />
           </div>
         </div>
       </section>

@@ -4,6 +4,7 @@ import { Save, Sprout } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useOffline } from "../../context/OfflineContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { getT } from "../../utils/i18n";
 import { DISTRICT_COORDS, getErrorMessage } from "../../utils/format";
 import { Card } from "../../components/UI";
@@ -12,6 +13,7 @@ export default function ProfilePage() {
   const { user, updateProfile } = useAuth();
   const { showToast } = useToast();
   const { isOnline } = useOffline();
+  const { darkMode, setDarkMode, reduceEffects, setReduceEffects } = usePreferences();
   const t = getT(user?.preferred_language);
 
   const [form, setForm] = useState({
@@ -164,6 +166,28 @@ export default function ProfilePage() {
             </button>
           </div>
         </form>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">Display Preferences</h3>
+        <label className="flex items-center justify-between gap-4 cursor-pointer text-sm">
+          <span>{t.darkMode}</span>
+          <input
+            type="checkbox"
+            checked={darkMode}
+            onChange={(e) => setDarkMode(e.target.checked)}
+            className="w-4 h-4 accent-[#238653]"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-4 cursor-pointer text-sm">
+          <span>{t.reduceEffects} (Disable animations)</span>
+          <input
+            type="checkbox"
+            checked={reduceEffects}
+            onChange={(e) => setReduceEffects(e.target.checked)}
+            className="w-4 h-4 accent-[#238653]"
+          />
+        </label>
       </Card>
     </div>
   );

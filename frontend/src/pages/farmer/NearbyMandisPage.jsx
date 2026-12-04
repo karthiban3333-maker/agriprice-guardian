@@ -1,14 +1,11 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
-import { Navigation, X, CloudRain, Box, Map as MapIcon } from "lucide-react";
+import { Navigation, X, CloudRain, Award, MapPin } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
-import { usePreferences } from "../../context/PreferencesContext";
 import { DISTRICT_COORDS, formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState } from "../../components/UI";
-
-const Mandi3DMap = lazy(() => import("../../components/Mandi3DMap"));
 
 function MapRecenter({ lat, lng }) {
   const map = useMap();
@@ -19,16 +16,16 @@ function MapRecenter({ lat, lng }) {
 }
 
 const MARKER_COLORS = {
-  green: { stroke: "#174D35", fill: "#238653", badge: "bg-[#E8F3EA] text-[#174D35]" },
-  yellow: { stroke: "#B45309", fill: "#E7A83E", badge: "bg-amber-50 text-amber-800" },
-  red: { stroke: "#991B1B", fill: "#DC2626", badge: "bg-red-50 text-red-700" },
-  grey: { stroke: "#475569", fill: "#94A3B8", badge: "bg-slate-100 text-slate-600" },
+  green: { stroke: "#174D35", fill: "#238653", badge: "bg-[#E8F3EA] text-[#174D35]", text: "Best Profit" },
+  yellow: { stroke: "#B45309", fill: "#E7A83E", badge: "bg-amber-50 text-amber-800", text: "Good Price" },
+  red: { stroke: "#991B1B", fill: "#DC2626", badge: "bg-red-50 text-red-700", text: "Low Net / Risk" },
+  grey: { stroke: "#475569", fill: "#94A3B8", badge: "bg-slate-100 text-slate-600", text: "No Data" },
 };
 
 export default function NearbyMandisPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const { canRenderHeavy3D, isMobileViewport, effectsDisabled, tabVisible, webglSupported } = usePreferences();
+  const lang = user?.preferred_language || "en";
 
   const [crops, setCrops] = useState([]);
   const [selectedCrop, setSelectedCrop] = useState("");
@@ -43,8 +40,6 @@ export default function NearbyMandisPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [detailMandi, setDetailMandi] = useState(null);
-  const [mapMode, setMapMode] = useState(() => (canRenderHeavy3D && !isMobileViewport ? "3d" : "2d"));
-  const [selectedMandiId, setSelectedMandiId] = useState(null);
 
   useEffect(() => {
     api.get("/api/crops").then((res) => {
@@ -97,10 +92,10 @@ export default function NearbyMandisPage() {
           lat: Number(pos.coords.latitude.toFixed(4)),
           lng: Number(pos.coords.longitude.toFixed(4)),
         });
-        showToast("Updated location from browser GPS.");
+        showToast("Updated location from your phone/browser GPS.");
       },
       () => {
-        showToast("Location permission denied. Using manual district location.", "info");
+        showToast("Location permission declined. Showing markets near your selected district.", "info");
       }
     );
   };
@@ -114,150 +109,152 @@ export default function NearbyMandisPage() {
     }
   };
 
+  const bestMandi = mandis.find((m) => m.is_best_net_return);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-[#174D35]">Nearby Mandi Discovery</h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Straight-line Haversine distance &amp; net-return market markers (no fabricated live road traffic).
+          <h2 className="text-xl font-bold text-[#174D35] dark:text-emerald-300">
+            {lang === "ta" ? "அருகிலுள்ள சந்தைகள் (வரைபடம்)" : "Nearby Markets Map"}
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+            Tap a crop below to see nearby mandis ranked by your estimated take-home profit after transport.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-            <button
-              type="button"
-              onClick={() => setMapMode("2d")}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
-                mapMode === "2d" || !webglSupported || effectsDisabled
-                  ? "bg-[#174D35] text-white"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5" /> 2D Leaflet
-            </button>
-            <button
-              type="button"
-              disabled={!webglSupported || effectsDisabled}
-              onClick={() => setMapMode("3d")}
-              title={
-                !webglSupported
-                  ? "WebGL unavailable — using 2D Leaflet map"
-                  : effectsDisabled
-                  ? "Reduce effects is active — 3D map disabled"
-                  : "Interactive 3D Price Map"
-              }
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 ${
-                mapMode === "3d" && webglSupported && !effectsDisabled
-                  ? "bg-[#174D35] text-white"
-                  : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              <Box className="w-3.5 h-3.5" /> 3D Price Map
-            </button>
-          </div>
-          <button
-            onClick={handleUseBrowserGPS}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc]"
-          >
-            <Navigation className="w-4 h-4" /> Use Browser GPS
-          </button>
-        </div>
+        <button
+          onClick={handleUseBrowserGPS}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-bold hover:bg-[#d8ecdc]"
+        >
+          <Navigation className="w-4 h-4" /> Use My Current GPS
+        </button>
       </div>
 
-      {/* Filters */}
-      <Card className="p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Step 1: Big Friendly Crop Selector Pills */}
+      <Card className="p-4 space-y-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">District / Location</label>
-          <select
-            value={district}
-            onChange={(e) => handleDistrictChange(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-          >
-            {Object.keys(DISTRICT_COORDS).map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+            1. Choose Your Crop
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {crops.map((c) => {
+              const active = selectedCrop === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedCrop(c.id)}
+                  className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                    active
+                      ? "bg-[#174D35] text-white border-[#174D35] shadow-sm"
+                      : "bg-white dark:bg-slate-800 text-[#1D2B24] dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-[#E8F3EA]"
+                  }`}
+                >
+                  {lang === "ta" && c.name_ta ? `${c.name_ta} (${c.name})` : c.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Crop Filter</label>
-          <select
-            value={selectedCrop}
-            onChange={(e) => setSelectedCrop(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-          >
-            {crops.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.variety})</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Max Distance: {maxDistance} km</label>
-          <input
-            type="range"
-            min={25}
-            max={300}
-            step={25}
-            value={maxDistance}
-            onChange={(e) => setMaxDistance(Number(e.target.value))}
-            className="w-full accent-[#238653] mt-2"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Selling Quantity (Quintals)</label>
-          <input
-            type="number"
-            min={1}
-            max={10000}
-            value={quantity}
-            onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-          />
+
+        {/* Step 2: Location, Distance & Quantity */}
+        <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Your District
+            </label>
+            <select
+              value={district}
+              onChange={(e) => handleDistrictChange(e.target.value)}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700"
+            >
+              {Object.keys(DISTRICT_COORDS).map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Distance Limit: <strong>{maxDistance} km</strong>
+            </label>
+            <input
+              type="range"
+              min={25}
+              max={300}
+              step={25}
+              value={maxDistance}
+              onChange={(e) => setMaxDistance(Number(e.target.value))}
+              className="w-full accent-[#238653] mt-3"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Quantity to Sell (Quintals)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              value={quantity}
+              onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm dark:bg-slate-800 dark:border-slate-700"
+            />
+          </div>
         </div>
       </Card>
 
-      {/* Legend */}
-      <div className="flex flex-wrap gap-3 text-xs font-medium">
+      {/* Instant Answer Highlight Banner */}
+      {bestMandi && (
+        <Card className="p-4 bg-[#E8F3EA]/70 dark:bg-emerald-950/30 border-[#238653]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-[#174D35] text-[#E7A83E] shrink-0">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#238653]">
+                Best Estimated Profit Nearby
+              </span>
+              <h3 className="text-base font-bold text-[#174D35] dark:text-emerald-200">
+                {bestMandi.name} ({bestMandi.straight_line_distance_km} km away)
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Modal Price: <strong>{formatINR(bestMandi.modal_price)}/qtl</strong> • Est. Net Return:{" "}
+                <strong className="text-[#174D35] dark:text-emerald-300">
+                  {formatINR(bestMandi.estimated_net_per_quintal)}/qtl
+                </strong>{" "}
+                ({formatINR(bestMandi.estimated_total_net_return)} total for {quantity} qtl)
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => openMandiDetail(bestMandi.id)}
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#174D35] text-white text-xs font-semibold hover:bg-[#238653] shrink-0"
+          >
+            View Prices
+          </button>
+        </Card>
+      )}
+
+      {/* Clear 2D Map Legend */}
+      <div className="flex flex-wrap gap-2.5 text-xs font-medium">
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F3EA] text-[#174D35]">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#238653]" /> Green: Best Est. Net Return
+          <span className="w-2.5 h-2.5 rounded-full bg-[#238653]" /> Best Profit
         </span>
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#E7A83E]" /> Yellow: Competitive
+          <span className="w-2.5 h-2.5 rounded-full bg-[#E7A83E]" /> Good Price
         </span>
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 text-red-700">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> Red: Lower Net / Oversupply Risk
+          <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> Low Net / Oversupply Risk
         </span>
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600">
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> Grey: No Recent Data
+          <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> No Recent Price
         </span>
       </div>
 
-      {/* Interactive 2D Leaflet or Lazy 3D Price Map (reserved height avoids CLS) */}
+      {/* Clean 2D Leaflet OpenStreetMap */}
       <Card className="p-2 overflow-hidden">
-        {mapMode === "3d" && webglSupported && !effectsDisabled ? (
-          <Suspense
-            fallback={
-              <div className="h-[320px] sm:h-[400px] w-full rounded-xl bg-slate-100 flex items-center justify-center text-xs text-slate-500">
-                Loading 3D Price Map...
-              </div>
-            }
-          >
-            <Mandi3DMap
-              mandis={mandis}
-              farmerCoords={coords}
-              district={district}
-              selectedMandiId={selectedMandiId}
-              onSelectMandi={(id) => {
-                setSelectedMandiId(id);
-              }}
-              isMobile={isMobileViewport}
-              effectsDisabled={effectsDisabled}
-              tabVisible={tabVisible}
-            />
-          </Suspense>
-        ) : (
-          <div className="h-[320px] sm:h-[400px] w-full rounded-xl overflow-hidden">
-            <MapContainer center={[coords.lat, coords.lng]} zoom={9} style={{ height: "100%", width: "100%" }}>
+        <div className="h-[340px] sm:h-[400px] w-full rounded-xl overflow-hidden">
+          <MapContainer center={[coords.lat, coords.lng]} zoom={9} style={{ height: "100%", width: "100%" }}>
             <MapRecenter lat={coords.lat} lng={coords.lng} />
             <TileLayer
               attribution="&copy; OpenStreetMap contributors"
@@ -269,7 +266,7 @@ export default function NearbyMandisPage() {
               pathOptions={{ color: "#1D2B24", fillColor: "#3B82F6", fillOpacity: 0.9 }}
             >
               <Popup>
-                <div className="text-xs font-semibold">Selected Farmer Location ({district})</div>
+                <div className="text-xs font-semibold">Your Location ({district})</div>
               </Popup>
             </CircleMarker>
 
@@ -279,39 +276,40 @@ export default function NearbyMandisPage() {
                 <CircleMarker
                   key={m.id}
                   center={[m.latitude, m.longitude]}
-                  radius={m.is_best_net_return ? 11 : 8}
-                  pathOptions={{ color: style.stroke, fillColor: style.fill, fillOpacity: 0.85 }}
+                  radius={m.is_best_net_return ? 12 : 9}
+                  pathOptions={{ color: style.stroke, fillColor: style.fill, fillOpacity: 0.88 }}
                 >
                   <Popup>
-                    <div className="text-xs space-y-1 min-w-[180px]">
+                    <div className="text-xs space-y-1 min-w-[190px]">
                       <p className="font-bold text-[#174D35]">{m.name}</p>
-                      <p className="text-slate-600">{m.district} • {m.market_type}</p>
-                      <p>Straight-line distance: <strong>{m.straight_line_distance_km} km</strong></p>
+                      <p className="text-slate-600">{m.district} • ~{m.straight_line_distance_km} km away</p>
                       {m.modal_price ? (
                         <>
                           <p>Modal Price: <strong>{formatINR(m.modal_price)}/qtl</strong></p>
-                          <p>Est. Net Return: <strong>{formatINR(m.estimated_net_per_quintal)}/qtl</strong></p>
+                          <p>Est. Take-Home: <strong>{formatINR(m.estimated_net_per_quintal)}/qtl</strong></p>
                         </>
                       ) : (
                         <p className="text-slate-500">No recent price data</p>
                       )}
                       <p className="text-[11px] text-sky-800">
-                        Weather Risk: <strong>{m.weather_available ? m.weather_risk : "Weather data unavailable"}</strong>
+                        Weather: <strong>{m.weather_available ? m.weather_risk : "Unavailable"}</strong>
                       </p>
                       <button
                         onClick={() => openMandiDetail(m.id)}
                         className="mt-1 text-[#238653] font-semibold underline"
                       >
-                        View Market Details
+                        See All Crop Prices →
                       </button>
                     </div>
                   </Popup>
                 </CircleMarker>
               );
             })}
-            </MapContainer>
-          </div>
-        )}
+          </MapContainer>
+        </div>
+        <p className="px-3 py-1.5 text-[11px] text-slate-500 flex items-center gap-1">
+          <MapPin className="w-3.5 h-3.5" /> Distances shown are straight-line estimates (not live road traffic).
+        </p>
       </Card>
 
       {/* Nearby Mandis List */}
@@ -328,71 +326,63 @@ export default function NearbyMandisPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-bold text-base text-[#1D2B24]">{m.name}</h3>
+                      <h3 className="font-bold text-base">{m.name}</h3>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${style.badge}`}>
-                        {m.marker_label}
-                      </span>
-                      <span
-                        title={m.weather_summary || "Weather status"}
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                          !m.weather_available
-                            ? "bg-slate-100 text-slate-500"
-                            : m.weather_risk === "High"
-                            ? "bg-red-50 text-red-700"
-                            : m.weather_risk === "Medium"
-                            ? "bg-amber-50 text-amber-800"
-                            : "bg-sky-50 text-sky-800"
-                        }`}
-                      >
-                        <CloudRain className="w-3 h-3" />
-                        {m.weather_available ? `Weather: ${m.weather_risk}` : "Weather unavailable"}
+                        {style.text}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {m.district}, {m.state} • {m.market_type} • Est. {m.straight_line_distance_km} km (straight-line)
+                    <p className="text-xs text-slate-500 mt-1">
+                      {m.district} • {m.market_type} • ~{m.straight_line_distance_km} km away
                     </p>
                   </div>
+                  <span
+                    title={m.weather_summary || "Weather status"}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
+                      !m.weather_available
+                        ? "bg-slate-100 text-slate-500"
+                        : m.weather_risk === "High"
+                        ? "bg-red-50 text-red-700"
+                        : m.weather_risk === "Medium"
+                        ? "bg-amber-50 text-amber-800"
+                        : "bg-sky-50 text-sky-800"
+                    }`}
+                  >
+                    <CloudRain className="w-3 h-3" />
+                    {m.weather_available ? `${m.weather_risk} Rain Risk` : "Weather N/A"}
+                  </span>
                 </div>
 
                 {m.modal_price ? (
                   <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-[#F6F8F5]">
-                      <span className="text-slate-500 block">Modal Price</span>
-                      <span className="font-bold text-sm text-[#1D2B24]">{formatINR(m.modal_price)}</span>
+                    <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800">
+                      <span className="text-slate-500 block">Market Price</span>
+                      <span className="font-bold text-sm">{formatINR(m.modal_price)}</span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-[#F6F8F5]">
+                    <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800">
                       <span className="text-slate-500 block">Est. Transport</span>
-                      <span className="font-semibold text-sm text-slate-700">{formatINR(m.estimated_transport_per_quintal)}/qtl</span>
+                      <span className="font-semibold text-sm">{formatINR(m.estimated_transport_per_quintal)}/qtl</span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-[#E8F3EA]">
-                      <span className="text-[#174D35] block">Est. Net ({quantity} qtl)</span>
-                      <span className="font-bold text-sm text-[#174D35]">{formatINR(m.estimated_total_net_return)}</span>
+                    <div className="p-2.5 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40">
+                      <span className="text-[#174D35] dark:text-emerald-200 block">Est. Net ({quantity} qtl)</span>
+                      <span className="font-bold text-sm text-[#174D35] dark:text-emerald-200">
+                        {formatINR(m.estimated_total_net_return)}
+                      </span>
                     </div>
                   </div>
                 ) : (
                   <p className="mt-3 text-xs text-slate-500">No verified price record for this crop yet.</p>
                 )}
 
-                <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
                   <span>
                     {m.price_date ? `${formatDate(m.price_date)} • ${m.source}` : "Awaiting data"}
                   </span>
-                  <div className="flex items-center gap-3">
-                    {mapMode === "3d" && (
-                      <button
-                        onClick={() => setSelectedMandiId(m.id)}
-                        className="text-[#174D35] font-semibold hover:underline"
-                      >
-                        Fly To
-                      </button>
-                    )}
-                    <button
-                      onClick={() => openMandiDetail(m.id)}
-                      className="text-[#238653] font-semibold hover:underline"
-                    >
-                      Details →
-                    </button>
-                  </div>
+                  <button
+                    onClick={() => openMandiDetail(m.id)}
+                    className="text-[#238653] font-bold hover:underline"
+                  >
+                    View Crop Prices →
+                  </button>
                 </div>
               </Card>
             );
@@ -403,10 +393,10 @@ export default function NearbyMandisPage() {
       {/* Mandi Detail Modal */}
       {detailMandi && (
         <div className="fixed inset-0 z-[9999] bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-6 shadow-xl">
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-lg font-bold text-[#174D35]">{detailMandi.mandi.name}</h3>
+                <h3 className="text-lg font-bold text-[#174D35] dark:text-emerald-300">{detailMandi.mandi.name}</h3>
                 <p className="text-xs text-slate-500">
                   {detailMandi.mandi.district}, {detailMandi.mandi.state} • {detailMandi.mandi.market_type}
                 </p>
@@ -417,13 +407,13 @@ export default function NearbyMandisPage() {
             </div>
             <div className="mt-4 space-y-2 max-h-72 overflow-y-auto">
               {detailMandi.latest_prices.map((p) => (
-                <div key={p.crop_id} className="p-3 rounded-xl bg-[#F6F8F5] flex items-center justify-between text-xs">
+                <div key={p.crop_id} className="p-3 rounded-xl bg-[#F6F8F5] dark:bg-slate-800 flex items-center justify-between text-xs">
                   <div>
-                    <p className="font-bold text-[#1D2B24]">{p.crop_name} ({p.variety})</p>
+                    <p className="font-bold">{p.crop_name} ({p.variety})</p>
                     <p className="text-slate-500">{formatDate(p.price_date)} • {p.source}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-bold text-sm text-[#174D35]">{formatINR(p.modal_price)}/qtl</p>
+                    <p className="font-bold text-sm text-[#174D35] dark:text-emerald-300">{formatINR(p.modal_price)}/qtl</p>
                     <p className="text-slate-500">Min {formatINR(p.min_price)} / Max {formatINR(p.max_price)}</p>
                   </div>
                 </div>

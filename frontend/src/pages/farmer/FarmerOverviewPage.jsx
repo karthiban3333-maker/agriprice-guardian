@@ -8,6 +8,8 @@ import {
   ArrowRight,
   Bell,
   Award,
+  Sparkles,
+  Calculator,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -24,13 +26,12 @@ import { useAuth } from "../../context/AuthContext";
 import { getT } from "../../utils/i18n";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, StatCard, SkeletonDashboard, ErrorState, DataSourceBanner } from "../../components/UI";
-import TiltCard from "../../components/TiltCard";
-import { StaggerGrid, StaggerItem, AnimatedNumber } from "../../components/MotionPrimitives";
 import FairPriceMeter from "../../components/FairPriceMeter";
 
 export default function FarmerOverviewPage() {
   const { user } = useAuth();
-  const t = getT(user?.preferred_language);
+  const lang = user?.preferred_language || "en";
+  const t = getT(lang);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,6 +61,58 @@ export default function FarmerOverviewPage() {
 
   return (
     <div className="space-y-6">
+      {/* Quick Action Cards for Farmers (Large Touch Targets) */}
+      <div className="grid sm:grid-cols-3 gap-3">
+        <Link
+          to="/farmer/advisor"
+          className="p-4 rounded-2xl bg-[#174D35] text-white hover:bg-[#238653] transition-colors flex items-center gap-3.5 shadow-sm"
+        >
+          <div className="p-2.5 rounded-xl bg-white/15 shrink-0">
+            <Sparkles className="w-5 h-5 text-[#E7A83E]" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold">{lang === "ta" ? "இன்று விற்கலாமா?" : "Should I Sell Today?"}</p>
+            <p className="text-xs text-emerald-100/85 truncate">
+              {lang === "ta" ? "விற்பனை / சேமிப்பு ஆலோசனை" : "Get Sell-or-Hold recommendation"}
+            </p>
+          </div>
+        </Link>
+
+        <Link
+          to="/farmer/nearby-mandis"
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-900/15 hover:bg-[#E8F3EA]/60 transition-colors flex items-center gap-3.5 shadow-sm"
+        >
+          <div className="p-2.5 rounded-xl bg-[#E8F3EA] text-[#238653] shrink-0">
+            <MapPin className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
+              {lang === "ta" ? "அருகிலுள்ள சந்தைகள்" : "Find Best Market"}
+            </p>
+            <p className="text-xs text-slate-500 truncate">
+              {lang === "ta" ? "2D வரைபடம் & போக்குவரத்து" : "2D map & transport costs"}
+            </p>
+          </div>
+        </Link>
+
+        <Link
+          to="/farmer/calculator"
+          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-900/15 hover:bg-[#E8F3EA]/60 transition-colors flex items-center gap-3.5 shadow-sm"
+        >
+          <div className="p-2.5 rounded-xl bg-amber-50 text-[#C68618] shrink-0">
+            <Calculator className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
+              {lang === "ta" ? "லாப கணிப்பான்" : "Calculate Net Profit"}
+            </p>
+            <p className="text-xs text-slate-500 truncate">
+              {lang === "ta" ? "செலவுகள் கழித்த பின் நிகர லாபம்" : "Check take-home return"}
+            </p>
+          </div>
+        </Link>
+      </div>
+
       <DataSourceBanner text={t.demoNotice} />
 
       {/* Summary Stats */}
@@ -71,24 +124,13 @@ export default function FarmerOverviewPage() {
           icon={Sprout}
           accent="green"
         />
-        <TiltCard>
-          <StatCard
-            title={t.bestNetMarket}
-            value={
-              best ? (
-                <span>
-                  <AnimatedNumber value={best.net_per_quintal} formatter={formatINR} />
-                  /qtl
-                </span>
-              ) : (
-                "—"
-              )
-            }
-            subtitle={best ? `${best.mandi_name} (${best.crop_name})` : "No market match yet"}
-            icon={Award}
-            accent="forest"
-          />
-        </TiltCard>
+        <StatCard
+          title={t.bestNetMarket}
+          value={best ? `${formatINR(best.net_per_quintal)}/qtl` : "—"}
+          subtitle={best ? `${best.mandi_name} (${best.crop_name})` : "No market match yet"}
+          icon={Award}
+          accent="forest"
+        />
         <StatCard
           title={t.nearbyCount}
           value={data.nearby_mandis_count}
@@ -105,10 +147,10 @@ export default function FarmerOverviewPage() {
         />
       </div>
 
-      {/* Market Opportunity Cards */}
+      {/* Market Opportunity Cards (Steady, easy-to-read cards) */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-bold text-[#174D35]">{t.latestPrices}</h2>
+          <h2 className="text-base font-bold text-[#174D35] dark:text-emerald-300">{t.latestPrices}</h2>
           <Link to="/farmer/compare" className="text-xs font-semibold text-[#238653] hover:underline flex items-center gap-1">
             Compare Mandis <ArrowRight className="w-3.5 h-3.5" />
           </Link>
@@ -121,45 +163,38 @@ export default function FarmerOverviewPage() {
             </Link>
           </Card>
         ) : (
-          <StaggerGrid className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {data.opportunity_cards.map((opp, idx) => (
-              <StaggerItem key={idx}>
-                <TiltCard className="h-full">
-                  <Card className="p-5 h-full">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-semibold text-[#238653] uppercase">
-                          {opp.crop_name} {opp.crop_name_ta ? `(${opp.crop_name_ta})` : ""}
-                        </span>
-                        <h3 className="text-sm font-bold mt-0.5">{opp.best_mandi}</h3>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#E8F3EA] text-[#174D35]">
-                        {opp.distance_km} km
-                      </span>
-                    </div>
-                    <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                      <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800/70">
-                        <span className="text-slate-500 dark:text-slate-400 block">Modal Price</span>
-                        <span className="text-base font-bold">
-                          <AnimatedNumber value={opp.modal_price} formatter={formatINR} />/qtl
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40">
-                        <span className="text-[#174D35] dark:text-emerald-200 block">Est. Net Return</span>
-                        <span className="text-base font-bold text-[#174D35] dark:text-emerald-200">
-                          <AnimatedNumber value={opp.net_per_quintal} formatter={formatINR} />/qtl
-                        </span>
-                      </div>
-                    </div>
-                    <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-                      Total est. net:{" "}
-                      <strong>{formatINR(opp.estimated_net_return)}</strong> • {formatDate(opp.price_date)}
-                    </p>
-                  </Card>
-                </TiltCard>
-              </StaggerItem>
+              <Card key={idx} className="p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-semibold text-[#238653] uppercase">
+                      {opp.crop_name} {opp.crop_name_ta ? `(${opp.crop_name_ta})` : ""}
+                    </span>
+                    <h3 className="text-sm font-bold mt-0.5">{opp.best_mandi}</h3>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#E8F3EA] text-[#174D35]">
+                    {opp.distance_km} km
+                  </span>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800/70">
+                    <span className="text-slate-500 dark:text-slate-400 block">Modal Price</span>
+                    <span className="text-base font-bold">{formatINR(opp.modal_price)}/qtl</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40">
+                    <span className="text-[#174D35] dark:text-emerald-200 block">Est. Net Return</span>
+                    <span className="text-base font-bold text-[#174D35] dark:text-emerald-200">
+                      {formatINR(opp.net_per_quintal)}/qtl
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+                  Total est. net: <strong>{formatINR(opp.estimated_net_return)}</strong> • {formatDate(opp.price_date)}
+                </p>
+              </Card>
             ))}
-          </StaggerGrid>
+          </div>
         )}
       </div>
 
@@ -168,12 +203,12 @@ export default function FarmerOverviewPage() {
         <FairPriceMeter cropId={data.selected_crops[0]?.crop_id || best?.crop_id} />
       )}
 
-      {/* Chart & Map */}
+      {/* Chart & 2D Map */}
       <div className="grid lg:grid-cols-2 gap-6">
         <Card className="p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold text-[#174D35]">
+              <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
                 Historical Price Trend {data.chart_crop_name ? `— ${data.chart_crop_name}` : ""}
               </h3>
               <p className="text-xs text-slate-500">Last 21 days verified modal price (INR/quintal)</p>
@@ -204,11 +239,11 @@ export default function FarmerOverviewPage() {
         <Card className="p-5">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm font-bold text-[#174D35]">Nearby Mandi Map</h3>
+              <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">Nearby Mandi Map (2D)</h3>
               <p className="text-xs text-slate-500">Straight-line distance around {data.farmer.district}</p>
             </div>
             <Link to="/farmer/nearby-mandis" className="text-xs font-semibold text-[#238653] hover:underline">
-              Full Map Explorer
+              Open Full Map
             </Link>
           </div>
           <div className="h-64 w-full rounded-xl overflow-hidden border border-slate-200">
@@ -224,7 +259,7 @@ export default function FarmerOverviewPage() {
               <CircleMarker
                 center={[data.farmer.latitude, data.farmer.longitude]}
                 radius={8}
-                pathOptions={{ color: "#174D35", fillColor: "#E7A83E", fillOpacity: 0.9 }}
+                pathOptions={{ color: "#174D35", fillColor: "#3B82F6", fillOpacity: 0.9 }}
               >
                 <Popup>Your Location ({data.farmer.village || data.farmer.district})</Popup>
               </CircleMarker>
@@ -256,7 +291,7 @@ export default function FarmerOverviewPage() {
       {/* Recent Notifications */}
       <Card className="p-5">
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-[#174D35] flex items-center gap-2">
+          <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300 flex items-center gap-2">
             <Bell className="w-4 h-4 text-[#238653]" /> Recent Notifications
           </h3>
           <Link to="/farmer/notifications" className="text-xs font-semibold text-[#238653] hover:underline">
@@ -266,12 +301,12 @@ export default function FarmerOverviewPage() {
         {data.recent_notifications.length === 0 ? (
           <p className="text-xs text-slate-500">No notifications triggered yet.</p>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {data.recent_notifications.map((n) => (
               <div key={n.id} className="py-3 flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-sm font-semibold text-[#1D2B24]">{n.title}</p>
-                  <p className="text-xs text-slate-600 mt-0.5">{n.message}</p>
+                  <p className="text-sm font-semibold">{n.title}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{n.message}</p>
                 </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
