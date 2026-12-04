@@ -7,6 +7,7 @@ from app.database import get_db
 from app.models.models import Mandi, MarketPrice, Crop
 from app.schemas.schemas import MandiOut
 from app.services.geo import haversine_km, estimate_default_transport_cost
+from app.services.weather import get_mandi_weather
 from ml.anomaly_detection import analyze_market_glut
 
 router = APIRouter(prefix="/api/mandis", tags=["Mandis"])
@@ -95,6 +96,8 @@ def get_nearby_mandis(
         else:
             crop_name = crop_obj.name if crop_obj else None
 
+        weather_info = get_mandi_weather(db, m)
+
         results.append(
             {
                 "id": m.id,
@@ -120,6 +123,9 @@ def get_nearby_mandis(
                 "estimated_total_net_return": est_total_net_return,
                 "oversupply_warning": oversupply_warning,
                 "anomaly_status": anomaly_status,
+                "weather_risk": weather_info["risk_level"],
+                "weather_available": weather_info["available"],
+                "weather_summary": weather_info["summary"],
                 "is_best_net_return": False,
                 "marker_color": "grey",
                 "marker_label": "No Data",

@@ -18,6 +18,7 @@ from app.routes import (
     farmer,
     admin,
     advisor,
+    weather,
 )
 
 
@@ -63,6 +64,7 @@ app.include_router(notifications.router)
 app.include_router(farmer.router)
 app.include_router(admin.router)
 app.include_router(advisor.router)
+app.include_router(weather.router)
 
 
 @app.get("/api/health", tags=["Health"])

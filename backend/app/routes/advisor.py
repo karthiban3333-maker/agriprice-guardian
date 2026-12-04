@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.models import Profile
 from app.schemas.schemas import AdvisorRequest
 from app.services.advisor import build_advisor_recommendation
+from app.services.weather import make_advisor_weather_fn
 
 router = APIRouter(prefix="/api/advisor", tags=["Sell-or-Hold Advisor"])
 
@@ -29,6 +30,7 @@ def recommend_sell_or_hold(
             max_distance_km=payload.max_distance_km,
             min_uplift_pct=payload.min_uplift_pct,
             min_uplift_per_quintal=payload.min_uplift_per_quintal,
+            weather_penalty_fn=make_advisor_weather_fn(db),
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))

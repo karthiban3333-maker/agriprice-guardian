@@ -223,3 +223,11 @@ class DataImport(Base):
     status = Column(String(30), nullable=False, default="completed")
     imported_by = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     imported_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class WeatherCache(Base):
+    __tablename__ = "weather_cache"
+
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), primary_key=True)
+    payload_json = Column(Text, nullable=False)
+    fetched_at = Column(DateTime, nullable=False, default=datetime.utcnow)

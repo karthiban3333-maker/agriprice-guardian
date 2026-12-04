@@ -10,6 +10,7 @@ from app.models.models import (
     TransportCost,
     Prediction,
     DataImport,
+    WeatherCache,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "TransportCost",
     "Prediction",
     "DataImport",
+    "WeatherCache",
 ]

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
-import { Navigation, MapPin, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
+import { Navigation, MapPin, AlertTriangle, CheckCircle2, Info, X, CloudRain } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -233,6 +233,9 @@ export default function NearbyMandisPage() {
                       ) : (
                         <p className="text-slate-500">No recent price data</p>
                       )}
+                      <p className="text-[11px] text-sky-800">
+                        Weather Risk: <strong>{m.weather_available ? m.weather_risk : "Weather data unavailable"}</strong>
+                      </p>
                       <button
                         onClick={() => openMandiDetail(m.id)}
                         className="mt-1 text-[#238653] font-semibold underline"
@@ -265,6 +268,21 @@ export default function NearbyMandisPage() {
                       <h3 className="font-bold text-base text-[#1D2B24]">{m.name}</h3>
                       <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${style.badge}`}>
                         {m.marker_label}
+                      </span>
+                      <span
+                        title={m.weather_summary || "Weather status"}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          !m.weather_available
+                            ? "bg-slate-100 text-slate-500"
+                            : m.weather_risk === "High"
+                            ? "bg-red-50 text-red-700"
+                            : m.weather_risk === "Medium"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-sky-50 text-sky-800"
+                        }`}
+                      >
+                        <CloudRain className="w-3 h-3" />
+                        {m.weather_available ? `Weather: ${m.weather_risk}` : "Weather unavailable"}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">

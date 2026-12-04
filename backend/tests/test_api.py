@@ -5,6 +5,11 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+_test_db = Path(__file__).resolve().parent.parent / "test_agriprice.db"
+if _test_db.exists():
+    _test_db.unlink()
+os.environ["DATABASE_URL"] = f"sqlite:///{_test_db.as_posix()}"
+
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -210,6 +215,59 @@ class AgriPriceGuardianTests(unittest.TestCase):
         )
         self.assertEqual(r_sl.status_code, 200)
         self.assertEqual(r_sl.json()["shelf_life_days"], 4)
+
+    def test_08_weather_service_cache_and_failure_fallback(self):
+        from unittest.mock import patch
+        from app.services import weather as weather_svc
+        from app.database import SessionLocal
+        from app.models.models import WeatherCache
+
+        mandis = self.client.get("/api/mandis").json()
+        mandi_id = mandis[0]["id"]
+        mandi2_id = mandis[1]["id"]
+        weather_svc._MEMORY_WEATHER_CACHE.clear()
+        with SessionLocal() as db:
+            db.query(WeatherCache).delete()
+            db.commit()
+
+        sample_daily = [
+            {
+                "date": "2026-12-05",
+                "precipitation_probability_max": 85.0,
+                "precipitation_sum": 22.0,
+                "temperature_2m_max": 31.0,
+                "risk_level": "High",
+            },
+            {
+                "date": "2026-12-06",
+                "precipitation_probability_max": 15.0,
+                "precipitation_sum": 0.0,
+                "temperature_2m_max": 32.0,
+                "risk_level": "Low",
+            },
+        ]
+
+        # 1. Success + cache hit
+        with patch("app.services.weather._fetch_open_meteo", return_value=sample_daily) as mock_fetch:
+            r1 = self.client.get(f"/api/weather/mandi/{mandi_id}")
+            self.assertEqual(r1.status_code, 200)
+            self.assertTrue(r1.json()["available"])
+            self.assertEqual(r1.json()["risk_level"], "High")
+            self.assertFalse(r1.json()["cached"])
+
+            r2 = self.client.get(f"/api/weather/mandi/{mandi_id}")
+            self.assertEqual(r2.status_code, 200)
+            self.assertTrue(r2.json()["cached"])
+            self.assertEqual(mock_fetch.call_count, 1)
+
+        # 2. API failure graceful degradation on uncached mandi
+        weather_svc._MEMORY_WEATHER_CACHE.clear()
+        with patch("app.services.weather._fetch_open_meteo", return_value=None):
+            r_fail = self.client.get(f"/api/weather/mandi/{mandi2_id}")
+            self.assertEqual(r_fail.status_code, 200)
+            self.assertFalse(r_fail.json()["available"])
+            self.assertEqual(r_fail.json()["risk_level"], "Unavailable")
+            self.assertEqual(r_fail.json()["summary"], "Weather data unavailable")
 
 
 if __name__ == "__main__":

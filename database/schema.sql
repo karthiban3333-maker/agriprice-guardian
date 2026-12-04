@@ -212,6 +212,15 @@ CREATE TABLE IF NOT EXISTS public.data_imports (
     imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ----------------------------------------------------------------------------
+-- 11. WEATHER_CACHE (Open-Meteo 3-hour cached daily weather per mandi)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.weather_cache (
+    mandi_id UUID PRIMARY KEY REFERENCES public.mandis(id) ON DELETE CASCADE,
+    payload_json TEXT NOT NULL,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES FOR SUPABASE
 -- ============================================================================
