@@ -317,6 +317,28 @@ class AgriPriceGuardianTests(unittest.TestCase):
         # Cleanup
         self.client.delete(f"/api/admin/reference-prices/{ref_id}", headers=self.admin_headers)
 
+    def test_10_shared_transport_privacy_and_split_cost(self):
+        # 1. Farmer 1 lists Coimbatore pools (auto-seeded)
+        res = self.client.get("/api/group-sell", headers=self.farmer_headers)
+        self.assertEqual(res.status_code, 200)
+        pools = res.json()["pools"]
+        self.assertGreaterEqual(len(pools), 1)
+        first_pool = pools[0]
+        # Verify privacy: only first_name, village, quantity_quintals; NO phone/email
+        for p in first_pool["participants"]:
+            self.assertNotIn("phone", p)
+            self.assertNotIn("email", p)
+            self.assertIn("first_name", p)
+            self.assertIn("village", p)
+
+        # 2. Verify cost split math: 2800 / (25 + 15) = 70.0
+        self.assertEqual(first_pool["total_quintals"], 40.0)
+        self.assertEqual(first_pool["estimated_split_cost_per_quintal"], 70.0)
+
+        # 3. Ownership check: farmer 2 cannot delete farmer 1's pool
+        r_del = self.client.delete(f"/api/group-sell/{first_pool['id']}", headers=self.farmer2_headers)
+        self.assertEqual(r_del.status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

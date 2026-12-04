@@ -16,6 +16,8 @@ from app.models.models import (
     Notification,
     TransportCost,
     DataImport,
+    SharedTransportPool,
+    SharedTransportParticipant,
 )
 from app.services.alert_engine import evaluate_alerts_for_price
 
@@ -372,3 +374,23 @@ def seed_database(db: Session) -> None:
             evaluate_alerts_for_price(db, mp)
     else:
         db.commit()
+
+    # 8. Sample Shared Transport Pool (Coimbatore district coordination demo)
+    if db.query(SharedTransportPool).count() == 0:
+        cbe = mandi_by_name.get("Coimbatore MGR Wholesale Market")
+        if cbe and "Tomato" in crops:
+            pool = SharedTransportPool(
+                creator_user_id=farmer1.id,
+                district="Coimbatore",
+                crop_id=crops["Tomato"].id,
+                mandi_id=cbe.id,
+                target_date=date.today() + timedelta(days=1),
+                estimated_total_truck_cost=2800.0,
+                notes="Morning 6 AM mini-truck dispatch toward Coimbatore MGR market.",
+                status="open",
+            )
+            db.add(pool)
+            db.flush()
+            db.add(SharedTransportParticipant(pool_id=pool.id, user_id=farmer1.id, quantity_quintals=25.0))
+            db.add(SharedTransportParticipant(pool_id=pool.id, user_id=farmer2.id, quantity_quintals=15.0))
+            db.commit()

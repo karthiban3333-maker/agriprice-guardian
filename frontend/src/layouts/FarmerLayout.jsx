@@ -20,6 +20,7 @@ import {
   Moon,
   Sun,
   EyeOff,
+  Truck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
@@ -48,6 +49,7 @@ export default function FarmerLayout() {
     { to: "/farmer/glut-detection", label: t.glutDetection, icon: AlertTriangle },
     { to: "/farmer/alerts", label: t.myAlerts, icon: BellRing },
     { to: "/farmer/notifications", label: t.notifications, icon: Bell },
+    { to: "/farmer/shared-transport", label: t.sharedTransport, icon: Truck },
     { to: "/farmer/crops", label: t.myCrops, icon: Sprout },
     { to: "/farmer/profile", label: t.profileSettings, icon: UserCircle },
   ];

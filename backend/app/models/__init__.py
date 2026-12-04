@@ -12,6 +12,8 @@ from app.models.models import (
     DataImport,
     WeatherCache,
     ReferencePrice,
+    SharedTransportPool,
+    SharedTransportParticipant,
 )
 
 __all__ = [
@@ -28,4 +30,6 @@ __all__ = [
     "DataImport",
     "WeatherCache",
     "ReferencePrice",
+    "SharedTransportPool",
+    "SharedTransportParticipant",
 ]

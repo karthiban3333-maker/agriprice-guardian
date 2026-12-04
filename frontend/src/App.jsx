@@ -31,6 +31,7 @@ import NotificationsPage from "./pages/farmer/NotificationsPage";
 import MyCropsPage from "./pages/farmer/MyCropsPage";
 import ProfilePage from "./pages/farmer/ProfilePage";
 import SellOrHoldAdvisorPage from "./pages/farmer/SellOrHoldAdvisorPage";
+import SharedTransportPage from "./pages/farmer/SharedTransportPage";
 
 // Admin Pages
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
@@ -90,6 +91,7 @@ export default function App() {
               <Route path="glut-detection" element={<GlutDetectionPage />} />
               <Route path="alerts" element={<PriceAlertsPage />} />
               <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="shared-transport" element={<SharedTransportPage />} />
               <Route path="crops" element={<MyCropsPage />} />
               <Route path="profile" element={<ProfilePage />} />
             </Route>

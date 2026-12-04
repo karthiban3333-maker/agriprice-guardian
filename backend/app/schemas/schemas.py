@@ -352,3 +352,19 @@ class ReferencePriceOut(BaseModel):
     source_url: Optional[str]
     effective_from: date
     created_at: datetime
+
+
+# ============================================================================
+# SHARED TRANSPORT (GROUP SELL) SCHEMAS
+# ============================================================================
+class GroupSellCreate(BaseModel):
+    crop_id: str
+    mandi_id: str
+    target_date: date
+    quantity_quintals: float = Field(..., gt=0, le=5000)
+    estimated_total_truck_cost: float = Field(..., gt=0, le=500000)
+    notes: Optional[str] = Field(None, max_length=300)
+
+
+class GroupSellJoin(BaseModel):
+    quantity_quintals: float = Field(..., gt=0, le=5000)

@@ -246,3 +246,36 @@ class ReferencePrice(Base):
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     crop = relationship("Crop")
+
+
+class SharedTransportPool(Base):
+    __tablename__ = "shared_transport_pools"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    creator_user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    district = Column(String(100), nullable=False, index=True)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), nullable=False)
+    target_date = Column(Date, nullable=False)
+    estimated_total_truck_cost = Column(Float, nullable=False)
+    notes = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, default="open")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    crop = relationship("Crop")
+    mandi = relationship("Mandi")
+    participants = relationship("SharedTransportParticipant", back_populates="pool", cascade="all, delete-orphan")
+
+
+class SharedTransportParticipant(Base):
+    __tablename__ = "shared_transport_participants"
+    __table_args__ = (UniqueConstraint("pool_id", "user_id", name="uq_pool_user"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    pool_id = Column(String(36), ForeignKey("shared_transport_pools.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    quantity_quintals = Column(Float, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    pool = relationship("SharedTransportPool", back_populates="participants")
+    user = relationship("Profile")

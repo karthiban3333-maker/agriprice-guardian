@@ -242,6 +242,44 @@ CREATE POLICY "Authenticated read reference prices" ON public.reference_prices
 CREATE POLICY "Admins manage reference prices" ON public.reference_prices
     FOR ALL USING (public.is_admin());
 
+-- ----------------------------------------------------------------------------
+-- 13. SHARED_TRANSPORT_POOLS & PARTICIPANTS (Optional Group Sell)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.shared_transport_pools (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    creator_user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    district TEXT NOT NULL,
+    crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
+    mandi_id UUID NOT NULL REFERENCES public.mandis(id) ON DELETE CASCADE,
+    target_date DATE NOT NULL,
+    estimated_total_truck_cost NUMERIC(10, 2) NOT NULL CHECK (estimated_total_truck_cost > 0),
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.shared_transport_participants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    pool_id UUID NOT NULL REFERENCES public.shared_transport_pools(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    quantity_quintals NUMERIC(10, 2) NOT NULL CHECK (quantity_quintals > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (pool_id, user_id)
+);
+
+ALTER TABLE public.shared_transport_pools ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shared_transport_participants ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Authenticated read shared transport pools" ON public.shared_transport_pools
+    FOR SELECT USING (auth.role() = 'authenticated' OR public.is_admin());
+CREATE POLICY "Farmers manage own shared transport pools" ON public.shared_transport_pools
+    FOR ALL USING (auth.uid() = creator_user_id) WITH CHECK (auth.uid() = creator_user_id);
+
+CREATE POLICY "Authenticated read pool participants" ON public.shared_transport_participants
+    FOR SELECT USING (auth.role() = 'authenticated' OR public.is_admin());
+CREATE POLICY "Farmers manage own pool participation" ON public.shared_transport_participants
+    FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
 -- ============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES FOR SUPABASE
 -- ============================================================================
