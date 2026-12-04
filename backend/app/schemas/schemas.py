@@ -76,6 +76,24 @@ class CropUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+class CropShelfLifeOut(BaseModel):
+    id: str
+    crop_id: str
+    shelf_life_days: int
+    spoilage_rate_per_day: float
+    notes: str
+    updated_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class CropShelfLifeUpdate(BaseModel):
+    shelf_life_days: int = Field(..., ge=1, le=30)
+    spoilage_rate_per_day: float = Field(..., ge=0.0, le=0.5)
+    notes: Optional[str] = Field(None, max_length=500)
+
+
 class CropOut(BaseModel):
     id: str
     name: str
@@ -84,6 +102,7 @@ class CropOut(BaseModel):
     unit: str
     is_active: bool
     created_at: datetime
+    shelf_life: Optional[CropShelfLifeOut] = None
 
     class Config:
         from_attributes = True
@@ -294,3 +313,18 @@ class PredictionRequest(BaseModel):
 class AnomalyAnalyzeRequest(BaseModel):
     crop_id: Optional[str] = None
     mandi_id: Optional[str] = None
+
+
+# ============================================================================
+# SELL-OR-HOLD ADVISOR SCHEMAS
+# ============================================================================
+class AdvisorRequest(BaseModel):
+    crop_id: str
+    variety: Optional[str] = None
+    quantity_quintals: float = Field(..., gt=0, le=100000)
+    origin_lat: Optional[float] = Field(None, ge=-90, le=90)
+    origin_lng: Optional[float] = Field(None, ge=-180, le=180)
+    storage_cost_per_quintal_per_day: float = Field(0.0, ge=0, le=5000)
+    max_distance_km: float = Field(150.0, ge=1.0, le=1000.0)
+    min_uplift_pct: float = Field(0.03, ge=0.0, le=0.5)
+    min_uplift_per_quintal: float = Field(1.0, ge=0.0, le=1000.0)

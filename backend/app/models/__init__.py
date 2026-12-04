@@ -1,6 +1,7 @@
 from app.models.models import (
     Profile,
     Crop,
+    CropShelfLife,
     Mandi,
     MarketPrice,
     FarmerCrop,
@@ -14,6 +15,7 @@ from app.models.models import (
 __all__ = [
     "Profile",
     "Crop",
+    "CropShelfLife",
     "Mandi",
     "MarketPrice",
     "FarmerCrop",

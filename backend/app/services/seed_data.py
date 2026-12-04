@@ -8,6 +8,7 @@ from app.core.security import hash_password
 from app.models.models import (
     Profile,
     Crop,
+    CropShelfLife,
     Mandi,
     MarketPrice,
     FarmerCrop,
@@ -93,6 +94,29 @@ def seed_database(db: Session) -> None:
         db.flush()
 
     crops = {c.name: c for c in db.query(Crop).all()}
+
+    # 3B. Seed Crop Shelf Life Assumptions (explicitly editable by admin)
+    shelf_life_defaults = {
+        "Tomato": (4, 0.045, "Assumption – editable by admin: ambient post-harvest handling ~4.5%/day spoilage."),
+        "Onion": (7, 0.008, "Assumption – editable by admin: cured dry storage ~0.8%/day spoilage."),
+        "Banana": (5, 0.030, "Assumption – editable by admin: green-to-ripe transit ~3.0%/day spoilage."),
+        "Paddy": (7, 0.002, "Assumption – editable by admin: dry grain storage ~0.2%/day loss."),
+    }
+    for cname, crop_obj in crops.items():
+        existing_sl = db.query(CropShelfLife).filter(CropShelfLife.crop_id == crop_obj.id).first()
+        if not existing_sl:
+            days, rate, note = shelf_life_defaults.get(
+                cname, (5, 0.02, "Assumption – editable by admin")
+            )
+            db.add(
+                CropShelfLife(
+                    crop_id=crop_obj.id,
+                    shelf_life_days=days,
+                    spoilage_rate_per_day=rate,
+                    notes=note,
+                )
+            )
+    db.flush()
 
     # 4. Verified Coimbatore & Surrounding Tamil Nadu Mandis
     if db.query(Mandi).count() == 0:

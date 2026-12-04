@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.models import (
     Profile,
     Crop,
+    CropShelfLife,
     Mandi,
     MarketPrice,
     PriceAlert,
@@ -21,6 +22,8 @@ from app.schemas.schemas import (
     CropCreate,
     CropUpdate,
     CropOut,
+    CropShelfLifeOut,
+    CropShelfLifeUpdate,
     MandiCreate,
     MandiUpdate,
     MandiOut,
@@ -129,6 +132,36 @@ def create_crop(
     return crop
 
 
+@router.put("/crops/{id}/shelf-life", response_model=CropShelfLifeOut)
+def update_crop_shelf_life(
+    id: str,
+    payload: CropShelfLifeUpdate,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    crop = db.query(Crop).filter(Crop.id == id).first()
+    if not crop:
+        raise HTTPException(status_code=404, detail="Crop not found.")
+    sl = db.query(CropShelfLife).filter(CropShelfLife.crop_id == id).first()
+    if sl:
+        sl.shelf_life_days = payload.shelf_life_days
+        sl.spoilage_rate_per_day = payload.spoilage_rate_per_day
+        if payload.notes is not None:
+            sl.notes = payload.notes
+        sl.updated_at = datetime.utcnow()
+    else:
+        sl = CropShelfLife(
+            crop_id=id,
+            shelf_life_days=payload.shelf_life_days,
+            spoilage_rate_per_day=payload.spoilage_rate_per_day,
+            notes=payload.notes or "Assumption – editable by admin",
+        )
+        db.add(sl)
+    db.commit()
+    db.refresh(sl)
+    return sl
+
+
 @router.patch("/crops/{id}", response_model=CropOut)
 def update_crop(
     id: str,
@@ -144,6 +177,36 @@ def update_crop(
     db.commit()
     db.refresh(crop)
     return crop
+
+
+@router.put("/crops/{id}/shelf-life", response_model=CropShelfLifeOut)
+def update_crop_shelf_life(
+    id: str,
+    payload: CropShelfLifeUpdate,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    crop = db.query(Crop).filter(Crop.id == id).first()
+    if not crop:
+        raise HTTPException(status_code=404, detail="Crop not found.")
+    sl = db.query(CropShelfLife).filter(CropShelfLife.crop_id == id).first()
+    if sl:
+        sl.shelf_life_days = payload.shelf_life_days
+        sl.spoilage_rate_per_day = payload.spoilage_rate_per_day
+        if payload.notes is not None:
+            sl.notes = payload.notes
+        sl.updated_at = datetime.utcnow()
+    else:
+        sl = CropShelfLife(
+            crop_id=id,
+            shelf_life_days=payload.shelf_life_days,
+            spoilage_rate_per_day=payload.spoilage_rate_per_day,
+            notes=payload.notes or "Assumption – editable by admin",
+        )
+        db.add(sl)
+    db.commit()
+    db.refresh(sl)
+    return sl
 
 
 @router.post("/mandis", response_model=MandiOut, status_code=status.HTTP_201_CREATED)

@@ -28,6 +28,7 @@ import PriceAlertsPage from "./pages/farmer/PriceAlertsPage";
 import NotificationsPage from "./pages/farmer/NotificationsPage";
 import MyCropsPage from "./pages/farmer/MyCropsPage";
 import ProfilePage from "./pages/farmer/ProfilePage";
+import SellOrHoldAdvisorPage from "./pages/farmer/SellOrHoldAdvisorPage";
 
 // Admin Pages
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
@@ -76,6 +77,7 @@ export default function App() {
               }
             >
               <Route index element={<FarmerOverviewPage />} />
+              <Route path="advisor" element={<SellOrHoldAdvisorPage />} />
               <Route path="nearby-mandis" element={<NearbyMandisPage />} />
               <Route path="prices" element={<MarketPricesPage />} />
               <Route path="compare" element={<PriceComparisonPage />} />

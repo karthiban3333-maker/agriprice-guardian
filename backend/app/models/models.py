@@ -57,6 +57,20 @@ class Crop(Base):
 
     market_prices = relationship("MarketPrice", back_populates="crop", cascade="all, delete-orphan")
     farmer_crops = relationship("FarmerCrop", back_populates="crop", cascade="all, delete-orphan")
+    shelf_life = relationship("CropShelfLife", back_populates="crop", uselist=False, cascade="all, delete-orphan")
+
+
+class CropShelfLife(Base):
+    __tablename__ = "crop_shelf_life"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), unique=True, nullable=False)
+    shelf_life_days = Column(Integer, nullable=False, default=5)
+    spoilage_rate_per_day = Column(Float, nullable=False, default=0.02)
+    notes = Column(Text, nullable=False, default="Assumption – editable by admin")
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    crop = relationship("Crop", back_populates="shelf_life")
 
 
 class Mandi(Base):

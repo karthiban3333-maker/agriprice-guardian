@@ -131,6 +131,86 @@ class AgriPriceGuardianTests(unittest.TestCase):
         self.assertGreaterEqual(summary["records_rejected"], 1)
         self.assertGreaterEqual(summary["verification_required"], 1)
 
+    def test_07_advisor_math_thresholds_fallback_and_leakage(self):
+        from datetime import date, timedelta
+        import pandas as pd
+        from app.services.advisor import compute_horizon_net, evaluate_sell_or_hold_decision
+        from ml.train_model import prepare_lag_features
+
+        # 1. Exact net-return formula with storage + spoilage + weather
+        res = compute_horizon_net(
+            quantity=10.0,
+            price_per_quintal=3000.0,
+            transport_per_quintal=100.0,
+            other_per_quintal=25.0,
+            storage_cost_per_quintal_per_day=10.0,
+            spoilage_rate_per_day=0.02,
+            hold_days=3,
+            weather_penalty_per_quintal=50.0,
+        )
+        # spoilage = 3000 * 0.02 * 3 = 180; storage = 30; weather = 50; net_per_qtl = 3000 - 100 - 25 - 30 - 180 - 50 = 2615
+        self.assertEqual(res["spoilage_loss_per_quintal"], 180.0)
+        self.assertEqual(res["storage_cost_per_quintal"], 30.0)
+        self.assertEqual(res["net_per_quintal"], 2615.0)
+        self.assertEqual(res["total_net_return"], 26150.0)
+
+        # 2. Hold vs Sell-Now threshold logic (3% rule)
+        sell0 = {"mandi_name": "M1", "hold_days": 0, "total_net_return": 10000.0}
+        hold_below = {"mandi_name": "M1", "hold_days": 2, "total_net_return": 10200.0}  # +2% < 3%
+        d1 = evaluate_sell_or_hold_decision(sell0, hold_below, quantity=10.0)
+        self.assertEqual(d1["verdict"], "SELL_NOW")
+
+        hold_above = {"mandi_name": "M1", "hold_days": 2, "total_net_return": 10500.0}  # +5% > 3%
+        d2 = evaluate_sell_or_hold_decision(sell0, hold_above, quantity=10.0)
+        self.assertEqual(d2["verdict"], "HOLD")
+        self.assertEqual(d2["hold_days"], 2)
+
+        # 3. Insufficient-data fallback
+        d3 = evaluate_sell_or_hold_decision(sell0, None, quantity=10.0)
+        self.assertEqual(d3["verdict"], "SELL_NOW")
+        self.assertTrue(d3["insufficient_hold_data"])
+
+        # 4. No future leakage in lag features
+        rows = [
+            {"price_date": (date(2026, 1, 1) + timedelta(days=i)).isoformat(), "modal_price": 2000.0 + i * 10, "arrival_quantity": 100.0 + i}
+            for i in range(40)
+        ]
+        f_orig = prepare_lag_features(pd.DataFrame(rows))
+        rows_mod = [dict(r) for r in rows]
+        rows_mod[-1]["modal_price"] = 99999.0  # Extreme change on final day
+        rows_mod[-1]["arrival_quantity"] = 99999.0
+        f_mod = prepare_lag_features(pd.DataFrame(rows_mod))
+        # Earlier rows must be bit-for-bit identical
+        pd.testing.assert_frame_equal(f_orig.iloc[:-1], f_mod.iloc[:-1])
+
+        # 5. API role guard & endpoint execution + admin shelf-life edit
+        crops = self.client.get("/api/crops").json()
+        cid = crops[0]["id"]
+        r_unauth = self.client.post("/api/advisor/recommend", json={"crop_id": cid, "quantity_quintals": 10})
+        self.assertEqual(r_unauth.status_code, 401)
+        r_admin = self.client.post("/api/advisor/recommend", headers=self.admin_headers, json={"crop_id": cid, "quantity_quintals": 10})
+        self.assertEqual(r_admin.status_code, 403)
+
+        r_farmer = self.client.post(
+            "/api/advisor/recommend",
+            headers=self.farmer_headers,
+            json={"crop_id": cid, "quantity_quintals": 15, "storage_cost_per_quintal_per_day": 5},
+        )
+        self.assertEqual(r_farmer.status_code, 200)
+        body = r_farmer.json()
+        self.assertTrue(body["has_recommendation"])
+        self.assertIn(body["verdict"], ("SELL_NOW", "HOLD"))
+        self.assertTrue(body["is_estimate"])
+
+        # Admin edits shelf-life assumption
+        r_sl = self.client.put(
+            f"/api/admin/crops/{cid}/shelf-life",
+            headers=self.admin_headers,
+            json={"shelf_life_days": 4, "spoilage_rate_per_day": 0.04, "notes": "Assumption – editable by admin (verified)"},
+        )
+        self.assertEqual(r_sl.status_code, 200)
+        self.assertEqual(r_sl.json()["shelf_life_days"], 4)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

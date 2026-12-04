@@ -43,6 +43,18 @@ CREATE TABLE IF NOT EXISTS public.crops (
 CREATE INDEX IF NOT EXISTS idx_crops_name ON public.crops(name);
 
 -- ----------------------------------------------------------------------------
+-- 2B. CROP_SHELF_LIFE (Editable admin assumptions for Sell-or-Hold Advisor)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.crop_shelf_life (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    crop_id UUID UNIQUE NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
+    shelf_life_days INTEGER NOT NULL DEFAULT 5 CHECK (shelf_life_days >= 1 AND shelf_life_days <= 30),
+    spoilage_rate_per_day NUMERIC(6, 4) NOT NULL DEFAULT 0.02 CHECK (spoilage_rate_per_day >= 0 AND spoilage_rate_per_day <= 0.5),
+    notes TEXT NOT NULL DEFAULT 'Assumption – editable by admin',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ----------------------------------------------------------------------------
 -- 3. MANDIS
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.mandis (
@@ -205,6 +217,7 @@ CREATE TABLE IF NOT EXISTS public.data_imports (
 -- ============================================================================
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.crops ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crop_shelf_life ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mandis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.market_prices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.farmer_crops ENABLE ROW LEVEL SECURITY;
@@ -243,6 +256,11 @@ CREATE POLICY "Admins manage all profiles" ON public.profiles
 CREATE POLICY "Authenticated read crops" ON public.crops
     FOR SELECT USING (auth.role() = 'authenticated' OR is_active = TRUE);
 CREATE POLICY "Admins manage crops" ON public.crops
+    FOR ALL USING (public.is_admin());
+
+CREATE POLICY "Authenticated read crop shelf life" ON public.crop_shelf_life
+    FOR SELECT USING (auth.role() = 'authenticated' OR TRUE);
+CREATE POLICY "Admins manage crop shelf life" ON public.crop_shelf_life
     FOR ALL USING (public.is_admin());
 
 CREATE POLICY "Authenticated read mandis" ON public.mandis

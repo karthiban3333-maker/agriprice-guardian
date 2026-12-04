@@ -11,6 +11,8 @@ export default function AdminCropsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", name_ta: "", variety: "Local", unit: "Quintal" });
+  const [editingSL, setEditingSL] = useState(null);
+  const [slForm, setSlForm] = useState({ shelf_life_days: 5, spoilage_rate_per_day: 0.02, notes: "" });
 
   const loadCrops = async () => {
     setLoading(true);
@@ -45,6 +47,32 @@ export default function AdminCropsPage() {
     try {
       await api.patch(`/api/admin/crops/${crop.id}`, { is_active: !crop.is_active });
       showToast(`Crop ${!crop.is_active ? "activated" : "deactivated"}.`);
+      loadCrops();
+    } catch (err) {
+      showToast(getErrorMessage(err), "error");
+    }
+  };
+
+  const openShelfLifeModal = (crop) => {
+    setEditingSL(crop);
+    setSlForm({
+      shelf_life_days: crop.shelf_life?.shelf_life_days ?? 5,
+      spoilage_rate_per_day: crop.shelf_life?.spoilage_rate_per_day ?? 0.02,
+      notes: crop.shelf_life?.notes ?? "Assumption – editable by admin",
+    });
+  };
+
+  const saveShelfLife = async (e) => {
+    e.preventDefault();
+    if (!editingSL) return;
+    try {
+      await api.put(`/api/admin/crops/${editingSL.id}/shelf-life`, {
+        shelf_life_days: Number(slForm.shelf_life_days),
+        spoilage_rate_per_day: Number(slForm.spoilage_rate_per_day),
+        notes: slForm.notes,
+      });
+      showToast(`Updated shelf-life assumptions for ${editingSL.name}.`);
+      setEditingSL(null);
       loadCrops();
     } catch (err) {
       showToast(getErrorMessage(err), "error");
@@ -121,6 +149,7 @@ export default function AdminCropsPage() {
               <th className="px-4 py-3">Tamil Label</th>
               <th className="px-4 py-3">Variety</th>
               <th className="px-4 py-3">Unit</th>
+              <th className="px-4 py-3">Shelf Life (Assumption)</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Action</th>
             </tr>
@@ -132,6 +161,18 @@ export default function AdminCropsPage() {
                 <td className="px-4 py-3 text-slate-600">{c.name_ta || "—"}</td>
                 <td className="px-4 py-3">{c.variety}</td>
                 <td className="px-4 py-3">{c.unit}</td>
+                <td className="px-4 py-3 text-xs">
+                  {c.shelf_life ? (
+                    <div>
+                      <span className="font-semibold text-[#174D35]">
+                        {c.shelf_life.shelf_life_days}d • {(c.shelf_life.spoilage_rate_per_day * 100).toFixed(1)}%/day
+                      </span>
+                      <p className="text-[10px] text-slate-400 truncate max-w-[180px]">{c.shelf_life.notes}</p>
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">Default</span>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
@@ -141,7 +182,13 @@ export default function AdminCropsPage() {
                     {c.is_active ? "Active" : "Inactive"}
                   </span>
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 flex flex-wrap gap-2">
+                  <button
+                    onClick={() => openShelfLifeModal(c)}
+                    className="px-3 py-1.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc]"
+                  >
+                    Edit Shelf Life
+                  </button>
                   <button
                     onClick={() => toggleActive(c)}
                     className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50"
@@ -154,6 +201,63 @@ export default function AdminCropsPage() {
           </tbody>
         </table>
       </Card>
+
+      {editingSL && (
+        <div className="fixed inset-0 z-[9999] bg-black/40 flex items-center justify-center p-4">
+          <form onSubmit={saveShelfLife} className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-lg font-bold text-[#174D35]">
+              Edit Shelf Life &amp; Spoilage — {editingSL.name}
+            </h3>
+            <p className="text-xs text-amber-800 bg-amber-50 p-2.5 rounded-xl">
+              Values are advisory assumptions editable by admin (not scientific guarantees).
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Shelf Life (Days, 1-30)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  required
+                  value={slForm.shelf_life_days}
+                  onChange={(e) => setSlForm({ ...slForm, shelf_life_days: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Spoilage Rate / Day (0-0.5)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={0.5}
+                  step="0.001"
+                  required
+                  value={slForm.spoilage_rate_per_day}
+                  onChange={(e) => setSlForm({ ...slForm, spoilage_rate_per_day: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Admin Assumption Notes</label>
+              <input
+                type="text"
+                value={slForm.notes}
+                onChange={(e) => setSlForm({ ...slForm, notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingSL(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#238653] text-white text-xs font-semibold">
+                Save Assumption
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

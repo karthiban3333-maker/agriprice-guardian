@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Languages,
+  Sparkles,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { getT } from "../utils/i18n";
@@ -30,6 +31,7 @@ export default function FarmerLayout() {
 
   const navItems = [
     { to: "/farmer", label: t.overview, icon: LayoutDashboard, end: true },
+    { to: "/farmer/advisor", label: t.sellOrHoldAdvisor, icon: Sparkles },
     { to: "/farmer/nearby-mandis", label: t.nearbyMandis, icon: MapPin },
     { to: "/farmer/prices", label: t.marketPrices, icon: IndianRupee },
     { to: "/farmer/compare", label: t.priceComparison, icon: GitCompare },
@@ -44,8 +46,8 @@ export default function FarmerLayout() {
 
   const mobileBottomItems = [
     { to: "/farmer", label: t.overview, icon: LayoutDashboard, end: true },
+    { to: "/farmer/advisor", label: "Advisor", icon: Sparkles },
     { to: "/farmer/nearby-mandis", label: t.nearbyMandis, icon: MapPin },
-    { to: "/farmer/compare", label: t.priceComparison, icon: GitCompare },
     { to: "/farmer/calculator", label: t.profitCalculator, icon: Calculator },
     { to: "/farmer/notifications", label: t.notifications, icon: Bell },
   ];
