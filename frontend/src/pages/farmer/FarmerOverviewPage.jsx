@@ -23,7 +23,9 @@ import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { getT } from "../../utils/i18n";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, StatCard, LoadingState, ErrorState, DataSourceBanner } from "../../components/UI";
+import { Card, StatCard, SkeletonDashboard, ErrorState, DataSourceBanner } from "../../components/UI";
+import TiltCard from "../../components/TiltCard";
+import { StaggerGrid, StaggerItem, AnimatedNumber } from "../../components/MotionPrimitives";
 
 export default function FarmerOverviewPage() {
   const { user } = useAuth();
@@ -49,7 +51,7 @@ export default function FarmerOverviewPage() {
     fetchOverview();
   }, []);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={fetchOverview} />;
   if (!data) return null;
 
@@ -68,13 +70,24 @@ export default function FarmerOverviewPage() {
           icon={Sprout}
           accent="green"
         />
-        <StatCard
-          title={t.bestNetMarket}
-          value={best ? formatINR(best.net_per_quintal) + "/qtl" : "—"}
-          subtitle={best ? `${best.mandi_name} (${best.crop_name})` : "No market match yet"}
-          icon={Award}
-          accent="forest"
-        />
+        <TiltCard>
+          <StatCard
+            title={t.bestNetMarket}
+            value={
+              best ? (
+                <span>
+                  <AnimatedNumber value={best.net_per_quintal} formatter={formatINR} />
+                  /qtl
+                </span>
+              ) : (
+                "—"
+              )
+            }
+            subtitle={best ? `${best.mandi_name} (${best.crop_name})` : "No market match yet"}
+            icon={Award}
+            accent="forest"
+          />
+        </TiltCard>
         <StatCard
           title={t.nearbyCount}
           value={data.nearby_mandis_count}
@@ -107,36 +120,45 @@ export default function FarmerOverviewPage() {
             </Link>
           </Card>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <StaggerGrid className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {data.opportunity_cards.map((opp, idx) => (
-              <Card key={idx} className="p-5">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-semibold text-[#238653] uppercase">
-                      {opp.crop_name} {opp.crop_name_ta ? `(${opp.crop_name_ta})` : ""}
-                    </span>
-                    <h3 className="text-sm font-bold text-[#1D2B24] mt-0.5">{opp.best_mandi}</h3>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#E8F3EA] text-[#174D35]">
-                    {opp.distance_km} km
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-2.5 rounded-xl bg-[#F6F8F5]">
-                    <span className="text-slate-500 block">Modal Price</span>
-                    <span className="text-base font-bold text-[#1D2B24]">{formatINR(opp.modal_price)}/qtl</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[#E8F3EA]">
-                    <span className="text-[#174D35] block">Est. Net Return</span>
-                    <span className="text-base font-bold text-[#174D35]">{formatINR(opp.net_per_quintal)}/qtl</span>
-                  </div>
-                </div>
-                <p className="mt-3 text-[11px] text-slate-500">
-                  Total est. net: <strong className="text-[#1D2B24]">{formatINR(opp.estimated_net_return)}</strong> • {formatDate(opp.price_date)}
-                </p>
-              </Card>
+              <StaggerItem key={idx}>
+                <TiltCard className="h-full">
+                  <Card className="p-5 h-full">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-semibold text-[#238653] uppercase">
+                          {opp.crop_name} {opp.crop_name_ta ? `(${opp.crop_name_ta})` : ""}
+                        </span>
+                        <h3 className="text-sm font-bold mt-0.5">{opp.best_mandi}</h3>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#E8F3EA] text-[#174D35]">
+                        {opp.distance_km} km
+                      </span>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                      <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800/70">
+                        <span className="text-slate-500 dark:text-slate-400 block">Modal Price</span>
+                        <span className="text-base font-bold">
+                          <AnimatedNumber value={opp.modal_price} formatter={formatINR} />/qtl
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40">
+                        <span className="text-[#174D35] dark:text-emerald-200 block">Est. Net Return</span>
+                        <span className="text-base font-bold text-[#174D35] dark:text-emerald-200">
+                          <AnimatedNumber value={opp.net_per_quintal} formatter={formatINR} />/qtl
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      Total est. net:{" "}
+                      <strong>{formatINR(opp.estimated_net_return)}</strong> • {formatDate(opp.price_date)}
+                    </p>
+                  </Card>
+                </TiltCard>
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGrid>
         )}
       </div>
 

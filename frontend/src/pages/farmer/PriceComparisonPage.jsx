@@ -1,13 +1,18 @@
-import React, { useEffect, useState } from "react";
-import { Award, TrendingUp, TrendingDown } from "lucide-react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
+import { Award, TrendingUp, TrendingDown, BarChart2, Box } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+
+const PriceComparison3DChart = lazy(() => import("../../components/PriceComparison3DChart"));
 
 export default function PriceComparisonPage() {
   const { user } = useAuth();
+  const { canRenderHeavy3D, tabVisible } = usePreferences();
+  const [chartMode, setChartMode] = useState("2d");
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
   const [cropId, setCropId] = useState("");
@@ -118,27 +123,66 @@ export default function PriceComparisonPage() {
       </Card>
 
       {loading ? (
-        <LoadingState />
+        <SkeletonDashboard />
       ) : error ? (
         <ErrorState message={error} onRetry={runComparison} />
       ) : data && data.markets.length > 0 ? (
         <>
           <Card className="p-5">
-            <h3 className="text-sm font-bold text-[#174D35] mb-3">
-              Gross Value vs. Estimated Net Return ({quantity} Quintals)
-            </h3>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.markets}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="mandi_name" tick={{ fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={55} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(val) => formatINR(val)} />
-                  <Bar dataKey="gross_selling_value" name="Gross Value" fill="#E7A83E" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="estimated_net_return" name="Est. Net Return" fill="#238653" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
+                {chartMode === "3d"
+                  ? "3D Multi-Mandi Price History (Modal ₹/qtl)"
+                  : `Gross Value vs. Estimated Net Return (${quantity} Quintals)`}
+              </h3>
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1">
+                <button
+                  type="button"
+                  onClick={() => setChartMode("2d")}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${
+                    chartMode === "2d" || !canRenderHeavy3D ? "bg-[#174D35] text-white" : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <BarChart2 className="w-3.5 h-3.5" /> 2D Chart
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRenderHeavy3D}
+                  onClick={() => setChartMode("3d")}
+                  title={!canRenderHeavy3D ? "3D view disabled on low-end/reduced-motion devices" : "3D View"}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-45 ${
+                    chartMode === "3d" && canRenderHeavy3D ? "bg-[#174D35] text-white" : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <Box className="w-3.5 h-3.5" /> 3D View
+                </button>
+              </div>
             </div>
+
+            {chartMode === "3d" && canRenderHeavy3D ? (
+              <Suspense
+                fallback={
+                  <div className="h-72 w-full rounded-xl bg-slate-100 flex items-center justify-center text-xs text-slate-500">
+                    Loading 3D price chart...
+                  </div>
+                }
+              >
+                <PriceComparison3DChart markets={data.markets} tabVisible={tabVisible} />
+              </Suspense>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.markets}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="mandi_name" tick={{ fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={55} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(val) => formatINR(val)} />
+                    <Bar dataKey="gross_selling_value" name="Gross Value" fill="#E7A83E" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="estimated_net_return" name="Est. Net Return" fill="#238653" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </Card>
 
           <Card className="overflow-hidden">

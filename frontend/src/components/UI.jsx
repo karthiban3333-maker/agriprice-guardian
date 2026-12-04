@@ -3,7 +3,9 @@ import { AlertTriangle, Inbox, Loader2, ShieldAlert } from "lucide-react";
 
 export function Card({ children, className = "" }) {
   return (
-    <div className={`bg-white rounded-2xl border border-emerald-900/10 shadow-sm ${className}`}>
+    <div
+      className={`bg-[var(--apg-surface)] text-[var(--apg-text)] rounded-2xl border border-emerald-900/10 dark:border-emerald-200/10 shadow-sm ${className}`}
+    >
       {children}
     </div>
   );
@@ -11,17 +13,17 @@ export function Card({ children, className = "" }) {
 
 export function StatCard({ title, value, subtitle, icon: Icon, accent = "green" }) {
   const accentStyles = {
-    green: "bg-[#E8F3EA] text-[#238653]",
-    amber: "bg-amber-50 text-[#C68618]",
+    green: "bg-[#E8F3EA] text-[#238653] dark:bg-emerald-900/40 dark:text-emerald-300",
+    amber: "bg-amber-50 text-[#C68618] dark:bg-amber-900/30 dark:text-amber-300",
     forest: "bg-[#174D35] text-white",
-    red: "bg-red-50 text-red-600",
+    red: "bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-300",
   };
   return (
     <Card className="p-5 flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{title}</p>
-        <p className="mt-1.5 text-2xl font-bold text-[#1D2B24] truncate">{value}</p>
-        {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{title}</p>
+        <p className="mt-1.5 text-2xl font-bold text-[#1D2B24] dark:text-emerald-50 truncate">{value}</p>
+        {subtitle && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
       </div>
       {Icon && (
         <div className={`p-3 rounded-xl shrink-0 ${accentStyles[accent] || accentStyles.green}`}>
@@ -29,6 +31,22 @@ export function StatCard({ title, value, subtitle, icon: Icon, accent = "green" 
         </div>
       )}
     </Card>
+  );
+}
+
+export function SkeletonDashboard() {
+  return (
+    <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading content">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-28 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+        ))}
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="h-72 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+        <div className="h-72 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70" />
+      </div>
+    </div>
   );
 }
 

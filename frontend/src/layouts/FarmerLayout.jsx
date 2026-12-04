@@ -17,13 +17,19 @@ import {
   X,
   Languages,
   Sparkles,
+  Moon,
+  Sun,
+  EyeOff,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { usePreferences } from "../context/PreferencesContext";
 import { getT } from "../utils/i18n";
 import VoiceAssistant from "../components/VoiceAssistant";
+import { MotionPage } from "../components/MotionPrimitives";
 
 export default function FarmerLayout() {
   const { user, logout, updateProfile } = useAuth();
+  const { darkMode, setDarkMode, reduceEffects, setReduceEffects } = usePreferences();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -68,7 +74,7 @@ export default function FarmerLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8F5] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[var(--apg-bg)] text-[var(--apg-text)] flex flex-col lg:flex-row">
       {/* Mobile/Tablet overlay */}
       {sidebarOpen && (
         <div
@@ -135,29 +141,51 @@ export default function FarmerLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
-        <header className="sticky top-0 z-30 bg-white border-b border-emerald-900/10 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 bg-[var(--apg-surface)] border-b border-emerald-900/10 dark:border-emerald-200/10 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-slate-200 text-[#1D2B24] hover:bg-slate-50"
+              className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs text-slate-500 font-medium truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
                 {user?.district || "Coimbatore"} {user?.village ? `• ${user.village}` : ""}
               </p>
-              <h1 className="text-sm sm:text-base font-bold text-[#1D2B24] truncate">
+              <h1 className="text-sm sm:text-base font-bold truncate">
                 {t.welcome}, {user?.full_name || "Farmer"}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setReduceEffects(!reduceEffects)}
+              className={`min-h-[40px] hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                reduceEffects
+                  ? "bg-amber-50 border-amber-300 text-amber-900"
+                  : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              }`}
+              title={t.reduceEffects}
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{t.reduceEffects}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              aria-label={t.darkMode}
+              title={t.darkMode}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-[#E7A83E]" /> : <Moon className="w-4 h-4" />}
+            </button>
             <button
               onClick={handleToggleLanguage}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc] transition-colors"
+              className="min-h-[40px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-semibold hover:bg-[#d8ecdc] transition-colors"
               title="Switch English / Tamil"
             >
               <Languages className="w-4 h-4" />
@@ -165,7 +193,7 @@ export default function FarmerLayout() {
             </button>
             <NavLink
               to="/farmer/notifications"
-              className="p-2 rounded-xl border border-slate-200 text-[#174D35] hover:bg-[#E8F3EA]"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-[#174D35] dark:text-emerald-300 hover:bg-[#E8F3EA]"
               title={t.notifications}
             >
               <Bell className="w-4 h-4" />
@@ -174,7 +202,9 @@ export default function FarmerLayout() {
         </header>
 
         <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <MotionPage>
+            <Outlet />
+          </MotionPage>
         </main>
       </div>
 

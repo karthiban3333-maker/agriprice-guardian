@@ -4,15 +4,45 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --apg-bg: #f6f8f5;
+  --apg-surface: #ffffff;
+  --apg-text: #1d2b24;
+  --apg-forest: #174d35;
+  --apg-agri: #238653;
+  --apg-soft: #e8f3ea;
+  --apg-amber: #e7a83e;
+  --apg-border: rgba(23, 77, 53, 0.12);
+}
+
+.dark {
+  --apg-bg: #0c1712;
+  --apg-surface: #13231b;
+  --apg-text: #edf5f0;
+  --apg-forest: #174d35;
+  --apg-agri: #2fa368;
+  --apg-soft: #1a3327;
+  --apg-amber: #e7a83e;
+  --apg-border: rgba(232, 243, 234, 0.14);
+}
+
 @layer base {
   body {
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
-    background-color: #f6f8f5;
-    color: #1d2b24;
+    font-family: "Inter", "Noto Sans Tamil", system-ui, -apple-system, sans-serif;
+    background-color: var(--apg-bg);
+    color: var(--apg-text);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #238653;
+    outline-offset: 2px;
   }
 }
 
 .leaflet-container {
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "Inter", "Noto Sans Tamil", system-ui, sans-serif;
   z-index: 10;
 }
