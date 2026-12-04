@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
@@ -6,7 +6,7 @@ import { PreferencesProvider } from "./context/PreferencesContext";
 import { OfflineProvider } from "./context/OfflineContext";
 import { LoadingState } from "./components/UI";
 
-// Public & Auth
+// Public & Auth (lightweight entry routes)
 import LandingPage from "./pages/public/LandingPage";
 import AboutPage from "./pages/public/AboutPage";
 import FeaturesPage from "./pages/public/FeaturesPage";
@@ -14,37 +14,35 @@ import FarmerLoginPage from "./pages/auth/FarmerLoginPage";
 import FarmerRegisterPage from "./pages/auth/FarmerRegisterPage";
 import AdminLoginPage from "./pages/auth/AdminLoginPage";
 
-// Layouts
-import FarmerLayout from "./layouts/FarmerLayout";
-import AdminLayout from "./layouts/AdminLayout";
+// Lazy-loaded Layouts & Role Pages (keeps landing page bundle small & fast on mobile)
+const FarmerLayout = lazy(() => import("./layouts/FarmerLayout"));
+const AdminLayout = lazy(() => import("./layouts/AdminLayout"));
 
-// Farmer Pages
-import FarmerOverviewPage from "./pages/farmer/FarmerOverviewPage";
-import NearbyMandisPage from "./pages/farmer/NearbyMandisPage";
-import MarketPricesPage from "./pages/farmer/MarketPricesPage";
-import PriceComparisonPage from "./pages/farmer/PriceComparisonPage";
-import PricePredictionPage from "./pages/farmer/PricePredictionPage";
-import ProfitCalculatorPage from "./pages/farmer/ProfitCalculatorPage";
-import GlutDetectionPage from "./pages/farmer/GlutDetectionPage";
-import PriceAlertsPage from "./pages/farmer/PriceAlertsPage";
-import NotificationsPage from "./pages/farmer/NotificationsPage";
-import MyCropsPage from "./pages/farmer/MyCropsPage";
-import ProfilePage from "./pages/farmer/ProfilePage";
-import SellOrHoldAdvisorPage from "./pages/farmer/SellOrHoldAdvisorPage";
-import SharedTransportPage from "./pages/farmer/SharedTransportPage";
+const FarmerOverviewPage = lazy(() => import("./pages/farmer/FarmerOverviewPage"));
+const NearbyMandisPage = lazy(() => import("./pages/farmer/NearbyMandisPage"));
+const MarketPricesPage = lazy(() => import("./pages/farmer/MarketPricesPage"));
+const PriceComparisonPage = lazy(() => import("./pages/farmer/PriceComparisonPage"));
+const PricePredictionPage = lazy(() => import("./pages/farmer/PricePredictionPage"));
+const ProfitCalculatorPage = lazy(() => import("./pages/farmer/ProfitCalculatorPage"));
+const GlutDetectionPage = lazy(() => import("./pages/farmer/GlutDetectionPage"));
+const PriceAlertsPage = lazy(() => import("./pages/farmer/PriceAlertsPage"));
+const NotificationsPage = lazy(() => import("./pages/farmer/NotificationsPage"));
+const MyCropsPage = lazy(() => import("./pages/farmer/MyCropsPage"));
+const ProfilePage = lazy(() => import("./pages/farmer/ProfilePage"));
+const SellOrHoldAdvisorPage = lazy(() => import("./pages/farmer/SellOrHoldAdvisorPage"));
+const SharedTransportPage = lazy(() => import("./pages/farmer/SharedTransportPage"));
 
-// Admin Pages
-import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
-import AdminFarmersPage from "./pages/admin/AdminFarmersPage";
-import AdminCropsPage from "./pages/admin/AdminCropsPage";
-import AdminMandisPage from "./pages/admin/AdminMandisPage";
-import AdminPricesPage from "./pages/admin/AdminPricesPage";
-import AdminImportPage from "./pages/admin/AdminImportPage";
-import AdminVerificationPage from "./pages/admin/AdminVerificationPage";
-import AdminAnomaliesPage from "./pages/admin/AdminAnomaliesPage";
-import AdminAlertsPage from "./pages/admin/AdminAlertsPage";
-import AdminReportsPage from "./pages/admin/AdminReportsPage";
-import AdminSettingsPage from "./pages/admin/AdminSettingsPage";
+const AdminOverviewPage = lazy(() => import("./pages/admin/AdminOverviewPage"));
+const AdminFarmersPage = lazy(() => import("./pages/admin/AdminFarmersPage"));
+const AdminCropsPage = lazy(() => import("./pages/admin/AdminCropsPage"));
+const AdminMandisPage = lazy(() => import("./pages/admin/AdminMandisPage"));
+const AdminPricesPage = lazy(() => import("./pages/admin/AdminPricesPage"));
+const AdminImportPage = lazy(() => import("./pages/admin/AdminImportPage"));
+const AdminVerificationPage = lazy(() => import("./pages/admin/AdminVerificationPage"));
+const AdminAnomaliesPage = lazy(() => import("./pages/admin/AdminAnomaliesPage"));
+const AdminAlertsPage = lazy(() => import("./pages/admin/AdminAlertsPage"));
+const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
+const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 
 function RoleRoute({ allowedRole, redirectTo, children }) {
   const { user, loading } = useAuth();
@@ -61,69 +59,71 @@ export default function App() {
     <PreferencesProvider>
       <OfflineProvider>
         <AuthProvider>
-        <ToastProvider>
-          <BrowserRouter>
-          <Routes>
-            {/* Public Routes */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/features" element={<FeaturesPage />} />
-            <Route path="/login" element={<FarmerLoginPage />} />
-            <Route path="/register" element={<FarmerRegisterPage />} />
-            <Route path="/admin/login" element={<AdminLoginPage />} />
+          <ToastProvider>
+            <BrowserRouter>
+              <Suspense fallback={<LoadingState />}>
+                <Routes>
+                  {/* Public Routes */}
+                  <Route path="/" element={<LandingPage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="/features" element={<FeaturesPage />} />
+                  <Route path="/login" element={<FarmerLoginPage />} />
+                  <Route path="/register" element={<FarmerRegisterPage />} />
+                  <Route path="/admin/login" element={<AdminLoginPage />} />
 
-            {/* Farmer Protected Routes */}
-            <Route
-              path="/farmer"
-              element={
-                <RoleRoute allowedRole="farmer" redirectTo="/login">
-                  <FarmerLayout />
-                </RoleRoute>
-              }
-            >
-              <Route index element={<FarmerOverviewPage />} />
-              <Route path="advisor" element={<SellOrHoldAdvisorPage />} />
-              <Route path="nearby-mandis" element={<NearbyMandisPage />} />
-              <Route path="prices" element={<MarketPricesPage />} />
-              <Route path="compare" element={<PriceComparisonPage />} />
-              <Route path="predictions" element={<PricePredictionPage />} />
-              <Route path="calculator" element={<ProfitCalculatorPage />} />
-              <Route path="glut-detection" element={<GlutDetectionPage />} />
-              <Route path="alerts" element={<PriceAlertsPage />} />
-              <Route path="notifications" element={<NotificationsPage />} />
-              <Route path="shared-transport" element={<SharedTransportPage />} />
-              <Route path="crops" element={<MyCropsPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+                  {/* Farmer Protected Routes */}
+                  <Route
+                    path="/farmer"
+                    element={
+                      <RoleRoute allowedRole="farmer" redirectTo="/login">
+                        <FarmerLayout />
+                      </RoleRoute>
+                    }
+                  >
+                    <Route index element={<FarmerOverviewPage />} />
+                    <Route path="advisor" element={<SellOrHoldAdvisorPage />} />
+                    <Route path="nearby-mandis" element={<NearbyMandisPage />} />
+                    <Route path="prices" element={<MarketPricesPage />} />
+                    <Route path="compare" element={<PriceComparisonPage />} />
+                    <Route path="predictions" element={<PricePredictionPage />} />
+                    <Route path="calculator" element={<ProfitCalculatorPage />} />
+                    <Route path="glut-detection" element={<GlutDetectionPage />} />
+                    <Route path="alerts" element={<PriceAlertsPage />} />
+                    <Route path="notifications" element={<NotificationsPage />} />
+                    <Route path="shared-transport" element={<SharedTransportPage />} />
+                    <Route path="crops" element={<MyCropsPage />} />
+                    <Route path="profile" element={<ProfilePage />} />
+                  </Route>
 
-            {/* Admin Protected Routes */}
-            <Route
-              path="/admin"
-              element={
-                <RoleRoute allowedRole="admin" redirectTo="/admin/login">
-                  <AdminLayout />
-                </RoleRoute>
-              }
-            >
-              <Route index element={<AdminOverviewPage />} />
-              <Route path="farmers" element={<AdminFarmersPage />} />
-              <Route path="crops" element={<AdminCropsPage />} />
-              <Route path="mandis" element={<AdminMandisPage />} />
-              <Route path="prices" element={<AdminPricesPage />} />
-              <Route path="import" element={<AdminImportPage />} />
-              <Route path="verification" element={<AdminVerificationPage />} />
-              <Route path="anomalies" element={<AdminAnomaliesPage />} />
-              <Route path="alerts" element={<AdminAlertsPage />} />
-              <Route path="reports" element={<AdminReportsPage />} />
-              <Route path="settings" element={<AdminSettingsPage />} />
-            </Route>
+                  {/* Admin Protected Routes */}
+                  <Route
+                    path="/admin"
+                    element={
+                      <RoleRoute allowedRole="admin" redirectTo="/admin/login">
+                        <AdminLayout />
+                      </RoleRoute>
+                    }
+                  >
+                    <Route index element={<AdminOverviewPage />} />
+                    <Route path="farmers" element={<AdminFarmersPage />} />
+                    <Route path="crops" element={<AdminCropsPage />} />
+                    <Route path="mandis" element={<AdminMandisPage />} />
+                    <Route path="prices" element={<AdminPricesPage />} />
+                    <Route path="import" element={<AdminImportPage />} />
+                    <Route path="verification" element={<AdminVerificationPage />} />
+                    <Route path="anomalies" element={<AdminAnomaliesPage />} />
+                    <Route path="alerts" element={<AdminAlertsPage />} />
+                    <Route path="reports" element={<AdminReportsPage />} />
+                    <Route path="settings" element={<AdminSettingsPage />} />
+                  </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </ToastProvider>
-    </AuthProvider>
-    </OfflineProvider>
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
+            </BrowserRouter>
+          </ToastProvider>
+        </AuthProvider>
+      </OfflineProvider>
     </PreferencesProvider>
   );
 }

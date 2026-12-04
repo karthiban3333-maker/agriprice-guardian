@@ -1,4 +1,4 @@
-import api from "./api";
+import api from "./api.js";
 
 const CROP_ALIASES = [
   { canonical: "Tomato", ta: "தக்காளி", keywords: ["tomato", "tomatoes", "தக்காளி"] },

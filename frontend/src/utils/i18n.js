@@ -46,6 +46,11 @@ const translations = {
     reduceEffects: "Reduce Effects",
     darkMode: "Dark Mode",
     sharedTransport: "Shared Transport",
+    fairPriceMeter: "Fair Price Meter",
+    aboveAvg: "Above recent average",
+    nearAvg: "Near recent average",
+    belowAvg: "Below recent average",
+    insufficientData: "Insufficient data",
   },
   ta: {
     brand: "அக்ரிபிரைஸ் கார்டியன்",
@@ -94,6 +99,11 @@ const translations = {
     reduceEffects: "விளைவுகளை குறை",
     darkMode: "இருண்ட பயன்முறை",
     sharedTransport: "பகிர்வு போக்குவரத்து",
+    fairPriceMeter: "நியாய விலை அளவீடு",
+    aboveAvg: "சமீபத்திய சராசரியை விட அதிகம்",
+    nearAvg: "சமீபத்திய சராசரிக்கு அருகில்",
+    belowAvg: "சமீபத்திய சராசரியை விட குறைவு",
+    insufficientData: "தரவு போதவில்லை",
   },
 };
 

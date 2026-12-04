@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Gauge, ExternalLink } from "lucide-react";
 import api from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { getT } from "../utils/i18n";
 import { formatINR, formatDate } from "../utils/format";
 import { Card } from "./UI";
 
 export default function FairPriceMeter({ cropId, mandiId = "", days = 30 }) {
+  const { user } = useAuth();
+  const lang = user?.preferred_language || "en";
+  const t = getT(lang);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -46,7 +51,7 @@ export default function FairPriceMeter({ cropId, mandiId = "", days = 30 }) {
           <Gauge className="w-5 h-5 text-[#238653]" />
           <div>
             <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
-              Fair Price Meter — {data.crop?.name}
+              {t.fairPriceMeter} — {lang === "ta" && data.crop?.name_ta ? data.crop.name_ta : data.crop?.name}
             </h3>
             <p className="text-[11px] text-slate-500">
               {data.has_enough_data
@@ -56,7 +61,13 @@ export default function FairPriceMeter({ cropId, mandiId = "", days = 30 }) {
           </div>
         </div>
         <span className={`px-3 py-1 rounded-full text-xs font-bold ${badgeStyle}`}>
-          {data.status}
+          {data.status === "Above recent average"
+            ? t.aboveAvg
+            : data.status === "Near recent average"
+            ? t.nearAvg
+            : data.status === "Below recent average"
+            ? t.belowAvg
+            : t.insufficientData}
         </span>
       </div>
 

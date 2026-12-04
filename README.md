@@ -1,43 +1,28 @@
 # AgriPrice Guardian — AI-Powered Local Market Intelligence & Farmer Profit Protection Platform
 
-**AgriPrice Guardian** helps smallholder farmers make data-backed selling decisions rather than simply viewing raw price tables. Built for a Coimbatore & Tamil Nadu agricultural pilot (Tomato, Onion, Banana, Paddy), it combines net-return mandi ranking, interactive geospatial discovery, Random Forest time-series price forecasting, Z-score market glut detection, deduplicated price alerts, and an audited administrator data pipeline.
+**AgriPrice Guardian (v2 Upgrade)** turns raw agricultural market records into actionable decisions: telling farmers **where and when to sell**, factoring in transportation, storage, crop spoilage, weather risk, and market oversupply — with a lightweight 3D experience, Tamil voice assistant, and offline-first PWA support.
 
 ---
 
 ## Technology Stack
-- **Frontend**: React 18, Vite, JavaScript, Tailwind CSS, React Router, Axios, Recharts, React Leaflet + OpenStreetMap, Lucide React
-- **Backend**: Python, FastAPI, SQLAlchemy, Pydantic, Pandas, NumPy
+- **Frontend**: React 18, Vite 6, JavaScript, Tailwind CSS (with CSS-variable Dark Mode), React Router, Axios, Recharts, Leaflet / React Leaflet, MapLibre GL + deck.gl (lazy 3D Price Map), Three.js / `@react-three/fiber` + `@react-three/drei` (lazy low-poly 3D Hero & 3D Bar Chart), Framer Motion, Lucide React, `vite-plugin-pwa`
+- **Backend**: Python, FastAPI, SQLAlchemy, Pydantic, Pandas, NumPy, HTTPX (Open-Meteo weather integration)
 - **Database**: Supabase PostgreSQL schema + Row Level Security (`database/schema.sql`), with out-of-the-box local SQLite persistence for immediate hackathon demo
-- **AI / ML**: Scikit-learn (`RandomForestRegressor` with chronological lag features + Moving Average baseline fallback), Z-score anomaly detection
+- **AI / ML**: Scikit-learn (`RandomForestRegressor` with strictly past lag features & chronological split + 7-Day Moving Average baseline fallback), Z-score anomaly detection, deterministic Sell-or-Hold net-return optimizer
 - **Deployment Ready**: `frontend/vercel.json` (Vercel) & FastAPI/Uvicorn config (Render)
 
 ---
 
-## Project Structure
-```
-agriprice-guardian/
-  frontend/
-    src/
-      components/
-      pages/ (public/, auth/, farmer/, admin/)
-      services/
-      context/
-      layouts/
-      utils/
-  backend/
-    app/ (routes/, models/, schemas/, services/, core/, main.py, database.py)
-    ml/ (train_model.py, predict.py, anomaly_detection.py)
-    requirements.txt
-  database/
-    schema.sql
-    seed.sql
-  datasets/
-    sample_mandi_prices.csv
-  docs/
-    architecture.md
-    api_documentation.md
-    setup_guide.md
-```
+## v2 Innovation Features
+1. **Sell-or-Hold Advisor** (`POST /api/advisor/recommend`): Deterministic recommendation (`SELL NOW` vs `HOLD N DAYS`) combining latest verified prices, forecast trajectories, Haversine transport deductions, storage cost, admin-editable `crop_shelf_life` spoilage assumptions, and weather risk penalties.
+2. **Weather-Aware Risk** (`GET /api/weather/mandi/{id}`): Uses the free **Open-Meteo** API (no key required) with a 3-hour DB + memory cache and graceful `"Weather data unavailable"` fallback.
+3. **Tamil & English Voice Assistant**: Floating bottom-sheet assistant using browser `SpeechRecognition` (`ta-IN`, `en-IN`) + `speechSynthesis` with deterministic intent parsing (`today tomato price`, `இன்று தக்காளி விலை`, `எங்கே விற்றால் லாபம்`, `sell or hold`, `open alerts`). Falls back to text input in unsupported browsers (e.g., Firefox).
+4. **3D Price Map Showpiece**: Lazy-loaded MapLibre + deck.gl (`ColumnLayer` + `ScatterplotLayer`) 3D price map with pitch/bearing controls, fly-to focus, color + text rank labels, and instant toggle back to 2D Leaflet.
+5. **3D Landing Hero & 3D Comparison Chart**: Lazy-loaded procedural low-poly Three.js/R3F terrain & crop primitives with static SVG fallback, plus rotatable 3D bar chart on Price Comparison.
+6. **Premium Motion, Dark Mode & Performance Budget**: `framer-motion` transitions, pointer 3D tilt (disabled on touch/reduced motion), skeleton loaders, CSS-variable Dark Mode, and a **Reduce Effects** setting honoring `prefers-reduced-motion`, `hardwareConcurrency <= 4`, `deviceMemory <= 4`, and WebGL detection.
+7. **Offline-First PWA**: `vite-plugin-pwa` manifest & Workbox `StaleWhileRevalidate` caching for prices/mandis/crops, offline stale-data banner with timestamp, disabled writes while offline, and Add-to-Home-Screen install banner.
+8. **Fair Price Meter**: Compares latest modal price vs 30-day DB average (`Above / Near / Below recent average`) plus admin-entered `reference_prices` with source citations.
+9. **Shared Transport Group Sell (Coordination Only)**: District-scoped shared truck pools splitting estimated transport cost per quintal while hiding phone numbers and emails.
 
 ---
 
@@ -69,7 +54,8 @@ npm run dev
 
 ---
 
-## Environment Variables (`backend/.env`)
+## Environment Variables
+### Backend (`backend/.env`)
 See `backend/.env.example`:
 - `DATABASE_URL` — Defaults to `sqlite:///./agriprice_guardian.db`; set to Supabase PostgreSQL URI in production.
 - `SECRET_KEY` — JWT signing secret.
@@ -77,17 +63,15 @@ See `backend/.env.example`:
 - `DATA_GOV_IN_API_KEY` — Optional official AGMARKNET API key (server-side only).
 - `FCM_SERVER_KEY` — Optional Firebase Cloud Messaging key.
 
----
-
-## Key Features & Integrity Guarantees
-- **Transparent Data Labeling**: Pilot prices are clearly labeled `Synthetic Demo Data (Coimbatore Pilot)` and never misrepresented as live government exchange feeds.
-- **No Fabricated Road Routing**: Uses straight-line Haversine distance (`km`) with explicit labeling rather than fake traffic/road estimates.
-- **Role-Based Security**: Separate Farmer & Admin login flows, backend JWT + role guards (`403 Forbidden` on cross-role API calls), PBKDF2-SHA256 hashed passwords, and Supabase RLS policies.
-- **CSV Import Pipeline**: Sample file at `datasets/sample_mandi_prices.csv` demonstrates valid imports, commodity/mandi matching, duplicate prevention, outlier verification flagging (`Pending Review`), and row-level rejection reporting.
+### Frontend (`frontend/.env` - public-safe only)
+- `VITE_API_URL` — Backend URL for deployed builds (optional in dev; Vite proxies `/api`).
+- `VITE_MAP_STYLE_URL` — Optional MapLibre style JSON URL; defaults to free OpenStreetMap raster tiles.
 
 ---
 
-## Known Limitations & External Credentials
-1. **Official Government Feed**: Live `data.gov.in` AGMARKNET sync requires `DATA_GOV_IN_API_KEY` in `backend/.env`; without it, the platform uses verified CSV imports and the labeled 45-day Coimbatore pilot dataset.
-2. **Database Mode**: Local preview runs against SQLite (`agriprice_guardian.db`) using the exact 10-table schema; switching to Supabase PostgreSQL + RLS requires running `database/schema.sql` in Supabase and setting `DATABASE_URL`.
-3. **Push Notifications**: Browser/in-app notifications are fully active; mobile push via Firebase Cloud Messaging requires `FCM_SERVER_KEY` and client Firebase config.
+## Known Limitations & Privacy Notes
+1. **Official Government Feed**: Live `data.gov.in` AGMARKNET sync requires `DATA_GOV_IN_API_KEY` in `backend/.env`; without it, the platform uses CSV imports and clearly labeled `Synthetic Demo Data (Coimbatore Pilot)`.
+2. **Weather**: Open-Meteo is free and requires no key, but external network failures degrade gracefully to `"Weather data unavailable"`.
+3. **Browser Voice Assistant**: Browser `SpeechRecognition` (Chrome/Edge) may transmit microphone audio to the browser vendor's speech recognition service; unsupported browsers (e.g., Firefox) hide the mic and provide text input + example chips.
+4. **Database Mode**: Local preview runs against SQLite (`agriprice_guardian.db`) using the 13-table schema; switching to Supabase PostgreSQL + RLS requires running `database/schema.sql` in Supabase and setting `DATABASE_URL`.
+5. **No Automatic Deployment**: All deployment files (`frontend/vercel.json`) are prepared, with zero automatic publishing.

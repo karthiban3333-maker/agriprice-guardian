@@ -1,42 +1,29 @@
-# AgriPrice Guardian — API Documentation
+# AgriPrice Guardian — API Documentation (v2)
 
-Interactive Swagger UI is served automatically by FastAPI at `/docs` (e.g., `http://127.0.0.1:8000/docs`) and ReDoc at `/redoc`.
+Interactive Swagger UI is served at `/docs` (`http://127.0.0.1:8000/docs`).
 
-## Authentication
-- `POST /api/auth/register` — Public farmer registration (enforces `role="farmer"`).
-- `POST /api/auth/login` — Farmer login returning Bearer JWT and profile.
+## Authentication & Profile
+- `POST /api/auth/register` — Public farmer registration (`role="farmer"` enforced).
+- `POST /api/auth/login` — Farmer login returning Bearer JWT.
 - `POST /api/auth/admin/login` — Administrator login (`role="admin"` required).
-- `GET /api/auth/me` — Fetch current authenticated user profile.
-- `PATCH /api/auth/me` — Update current user profile (role changes blocked).
+- `GET /api/auth/me`, `PATCH /api/auth/me` — Read/update own profile (role modification blocked).
 
-## Crops & Mandis
-- `GET /api/crops` — List active crops.
-- `GET /api/farmer/crops` — List farmer's selected crops (Farmer only).
-- `POST /api/farmer/crops` — Add/update crop and expected quantity (Farmer only).
-- `DELETE /api/farmer/crops/{id}` — Remove farmer crop (Farmer only).
-- `GET /api/mandis` — List active mandis.
-- `GET /api/mandis/nearby` — Nearby mandis ranked by net return with Haversine distance & marker colors.
-- `GET /api/mandis/{id}` — Mandi details and latest crop prices.
-
-## Prices, Comparison & Profit
-- `GET /api/prices/latest` — Search, filter, and sort verified market prices.
-- `GET /api/prices/history` — Historical price series for crop/mandi.
-- `GET /api/prices/compare` — Multi-mandi comparison ranked by estimated net return.
-- `POST /api/profit/calculate` — Profit calculator & multi-market ranking.
-
-## AI / ML & Alerts
-- `GET /api/predictions` / `POST /api/predictions/generate` — 3-day or 7-day forecast (RandomForest / Moving Average / Insufficient data notice).
-- `GET /api/anomalies` / `POST /api/anomalies/analyze` — Z-score market glut analysis.
-- `GET /api/alerts`, `POST /api/alerts`, `PATCH /api/alerts/{id}`, `DELETE /api/alerts/{id}` — Farmer price alert CRUD.
-- `GET /api/notifications`, `PATCH /api/notifications/{id}/read`, `PATCH /api/notifications/read-all` — In-app notification inbox.
+## Farmer Decision & Market Intelligence
+- `POST /api/advisor/recommend` (Farmer only) — Sell-or-Hold Advisor combining forecast, transport, storage, `crop_shelf_life`, and Open-Meteo weather penalties.
+- `GET /api/weather/mandi/{id}` — 7-day Open-Meteo daily forecast + risk level (`Low` / `Medium` / `High` / `Unavailable`) with 3-hour cache.
+- `GET /api/prices/fair-meter` — Compares latest verified price against 30-day DB average and any admin-entered `reference_prices`.
+- `GET /api/mandis/nearby` — Haversine nearby mandis with net-return ranking, color markers, and weather chips.
+- `GET /api/prices/latest`, `/history`, `/compare` — Verified wholesale prices & net-return comparison.
+- `POST /api/profit/calculate` — Deterministic profit calculator & multi-market ranking.
+- `GET /api/predictions`, `POST /api/predictions/generate` — 3-day / 7-day RandomForest or Moving Average forecasts.
+- `GET /api/anomalies`, `POST /api/anomalies/analyze` — Z-score market glut analysis.
+- `GET/POST/PATCH/DELETE /api/alerts`, `GET/PATCH /api/notifications` — Deduplicated alert rules and inbox.
+- `GET/POST /api/group-sell`, `POST /api/group-sell/{id}/join`, `DELETE /api/group-sell/{id}/leave`, `DELETE /api/group-sell/{id}` (Farmer only) — District shared transport coordination (privacy-safe: first name, village, quantity only).
 
 ## Administrator Endpoints (`role="admin"` required)
-- `GET /api/admin/dashboard` — System statistics & recent imports.
-- `GET /api/admin/farmers`, `PATCH /api/admin/farmers/{id}/status` — Farmer oversight.
-- `POST /api/admin/crops`, `PATCH /api/admin/crops/{id}` — Crop catalog management.
-- `POST /api/admin/mandis`, `PATCH /api/admin/mandis/{id}` — Mandi management.
-- `GET /api/admin/prices`, `POST /api/admin/prices` — Market price listing & manual entry (invokes alert engine).
-- `POST /api/admin/prices/import` — Pandas CSV upload & validation.
-- `POST /api/admin/prices/sync-agmarknet` — Official data.gov.in AGMARKNET sync adapter.
-- `PATCH /api/admin/prices/{id}/verify` — Verify/reject/correct price records with audit trail.
-- `GET /api/admin/imports`, `GET /api/admin/anomalies`, `GET /api/admin/alerts` — Monitoring & audit logs.
+- `GET /api/admin/dashboard`, `/farmers`, `PATCH /api/admin/farmers/{id}/status`
+- `POST/PATCH /api/admin/crops`, `PUT /api/admin/crops/{id}/shelf-life`
+- `POST/PATCH /api/admin/mandis`
+- `GET/POST /api/admin/prices`, `POST /api/admin/prices/import` (Pandas CSV), `POST /api/admin/prices/sync-agmarknet`, `PATCH /api/admin/prices/{id}/verify`
+- `GET/POST/DELETE /api/admin/reference-prices`
+- `GET /api/admin/imports`, `/anomalies`, `/alerts`
