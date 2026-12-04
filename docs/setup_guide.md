@@ -31,9 +31,11 @@ Open `http://127.0.0.1:5173`. Vite proxies `/api/*` requests directly to `http:/
    - `SUPABASE_JWT_SECRET=<your-jwt-secret>`
    - `SUPABASE_SERVICE_ROLE_KEY=<server-only-key>` (never place in `frontend/`)
 
-## 3. Optional Integrations
+## 3. Optional Integrations & Browser Notes
 - **Official data.gov.in AGMARKNET API**: Set `DATA_GOV_IN_API_KEY` in `backend/.env`.
 - **Firebase Cloud Messaging (Push)**: Set `FCM_SERVER_KEY` in `backend/.env`. In-app notifications work without push keys.
+- **Open-Meteo Weather Risk**: Uses free Open-Meteo API without an API key; responses are cached for 3 hours.
+- **Tamil & English Voice Assistant**: Uses the browser's Web Speech API (`SpeechRecognition` / `speechSynthesis`). Note that browser speech recognition (`SpeechRecognition` in Chrome/Edge) may stream microphone audio to the browser vendor's speech service; unsupported browsers fall back to text input automatically.
 
 ## 4. Deployment Preparation (Do Not Auto-Deploy)
 - **Frontend (Vercel)**: Set root directory to `frontend`, build command `npm run build`, output directory `dist`, and environment variable `VITE_API_URL=https://<your-render-backend-url>`. `frontend/vercel.json` handles SPA routing.

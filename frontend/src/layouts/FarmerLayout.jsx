@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { getT } from "../utils/i18n";
+import VoiceAssistant from "../components/VoiceAssistant";
 
 export default function FarmerLayout() {
   const { user, logout, updateProfile } = useAuth();
@@ -198,6 +199,8 @@ export default function FarmerLayout() {
           );
         })}
       </nav>
+
+      <VoiceAssistant />
     </div>
   );
 }
