@@ -1,0 +1,18 @@
+@import "leaflet/dist/leaflet.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: #f6f8f5;
+    color: #1d2b24;
+  }
+}
+
+.leaflet-container {
+  font-family: "Inter", system-ui, sans-serif;
+  z-index: 10;
+}

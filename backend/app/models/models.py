@@ -1,0 +1,211 @@
+import uuid
+from datetime import datetime, date
+from sqlalchemy import (
+    Column,
+    String,
+    Float,
+    Boolean,
+    DateTime,
+    Date,
+    Integer,
+    ForeignKey,
+    UniqueConstraint,
+    Text,
+)
+from sqlalchemy.orm import relationship
+from app.database import Base
+
+
+def gen_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=True)
+    full_name = Column(String(150), nullable=False)
+    phone = Column(String(30), nullable=True)
+    role = Column(String(20), nullable=False, default="farmer", index=True)
+    district = Column(String(100), nullable=False, default="Coimbatore")
+    village = Column(String(150), nullable=True)
+    preferred_language = Column(String(10), nullable=False, default="en")
+    latitude = Column(Float, nullable=True, default=11.0168)
+    longitude = Column(Float, nullable=True, default=76.9558)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    farmer_crops = relationship("FarmerCrop", back_populates="user", cascade="all, delete-orphan")
+    price_alerts = relationship("PriceAlert", back_populates="user", cascade="all, delete-orphan")
+    notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
+    transport_costs = relationship("TransportCost", back_populates="user", cascade="all, delete-orphan")
+
+
+class Crop(Base):
+    __tablename__ = "crops"
+    __table_args__ = (UniqueConstraint("name", "variety", name="uq_crop_name_variety"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    name = Column(String(100), nullable=False, index=True)
+    name_ta = Column(String(100), nullable=True)
+    variety = Column(String(100), nullable=False, default="Local")
+    unit = Column(String(30), nullable=False, default="Quintal")
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    market_prices = relationship("MarketPrice", back_populates="crop", cascade="all, delete-orphan")
+    farmer_crops = relationship("FarmerCrop", back_populates="crop", cascade="all, delete-orphan")
+
+
+class Mandi(Base):
+    __tablename__ = "mandis"
+    __table_args__ = (UniqueConstraint("name", "district", "state", name="uq_mandi_location"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    name = Column(String(150), nullable=False, index=True)
+    name_ta = Column(String(150), nullable=True)
+    district = Column(String(100), nullable=False, index=True)
+    state = Column(String(100), nullable=False, default="Tamil Nadu")
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    market_type = Column(String(80), nullable=False, default="Regulated Mandi")
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    market_prices = relationship("MarketPrice", back_populates="mandi", cascade="all, delete-orphan")
+
+
+class MarketPrice(Base):
+    __tablename__ = "market_prices"
+    __table_args__ = (
+        UniqueConstraint("crop_id", "mandi_id", "variety", "price_date", "source", name="uq_market_price_record"),
+    )
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), nullable=False, index=True)
+    variety = Column(String(100), nullable=False, default="Local")
+    min_price = Column(Float, nullable=False)
+    max_price = Column(Float, nullable=False)
+    modal_price = Column(Float, nullable=False)
+    arrival_quantity = Column(Float, nullable=True)
+    price_date = Column(Date, nullable=False, index=True)
+    source = Column(String(150), nullable=False, default="Synthetic Demo Data")
+    source_record_id = Column(String(150), nullable=True)
+    data_category = Column(String(30), nullable=False, default="demo")  # recent | historical | demo | official
+    fetched_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    verification_status = Column(String(20), nullable=False, default="pending", index=True)
+    audit_note = Column(Text, nullable=True)
+
+    crop = relationship("Crop", back_populates="market_prices")
+    mandi = relationship("Mandi", back_populates="market_prices")
+
+
+class FarmerCrop(Base):
+    __tablename__ = "farmer_crops"
+    __table_args__ = (UniqueConstraint("user_id", "crop_id", name="uq_farmer_crop"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False)
+    expected_quantity = Column(Float, nullable=False, default=10.0)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile", back_populates="farmer_crops")
+    crop = relationship("Crop", back_populates="farmer_crops")
+
+
+class PriceAlert(Base):
+    __tablename__ = "price_alerts"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), nullable=True)
+    target_price = Column(Float, nullable=False)
+    condition = Column(String(40), nullable=False, default="rises_above")
+    percentage_threshold = Column(Float, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile", back_populates="price_alerts")
+    crop = relationship("Crop")
+    mandi = relationship("Mandi")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("user_id", "alert_id", "market_price_id", name="uq_notification_dedup"),
+    )
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    alert_id = Column(String(36), ForeignKey("price_alerts.id", ondelete="SET NULL"), nullable=True)
+    market_price_id = Column(String(36), ForeignKey("market_prices.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(200), nullable=False)
+    message = Column(Text, nullable=False)
+    crop_name = Column(String(100), nullable=True)
+    mandi_name = Column(String(150), nullable=True)
+    triggered_price = Column(Float, nullable=True)
+    status = Column(String(20), nullable=False, default="unread", index=True)
+    sent_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile", back_populates="notifications")
+
+
+class TransportCost(Base):
+    __tablename__ = "transport_costs"
+    __table_args__ = (UniqueConstraint("user_id", "mandi_id", name="uq_user_mandi_transport"),)
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), nullable=False)
+    transport_cost_per_quintal = Column(Float, nullable=False, default=0.0)
+    other_cost_per_quintal = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile", back_populates="transport_costs")
+    mandi = relationship("Mandi")
+
+
+class Prediction(Base):
+    __tablename__ = "predictions"
+    __table_args__ = (
+        UniqueConstraint("crop_id", "mandi_id", "prediction_date", "target_date", "model_name", name="uq_prediction_entry"),
+    )
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="CASCADE"), nullable=False, index=True)
+    prediction_date = Column(Date, nullable=False)
+    target_date = Column(Date, nullable=False)
+    predicted_price = Column(Float, nullable=False)
+    lower_price = Column(Float, nullable=True)
+    upper_price = Column(Float, nullable=True)
+    model_name = Column(String(100), nullable=False)
+    mae_score = Column(Float, nullable=True)
+    trend = Column(String(30), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    crop = relationship("Crop")
+    mandi = relationship("Mandi")
+
+
+class DataImport(Base):
+    __tablename__ = "data_imports"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    source = Column(String(150), nullable=False)
+    file_name = Column(String(255), nullable=False)
+    total_rows = Column(Integer, nullable=False, default=0)
+    records_imported = Column(Integer, nullable=False, default=0)
+    records_rejected = Column(Integer, nullable=False, default=0)
+    duplicate_records = Column(Integer, nullable=False, default=0)
+    verification_required = Column(Integer, nullable=False, default=0)
+    status = Column(String(30), nullable=False, default="completed")
+    imported_by = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
+    imported_at = Column(DateTime, nullable=False, default=datetime.utcnow)

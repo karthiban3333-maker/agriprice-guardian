@@ -1,0 +1,296 @@
+from datetime import date, datetime
+from typing import List, Optional, Literal
+from pydantic import BaseModel, EmailStr, Field
+
+
+# ============================================================================
+# AUTH & PROFILE SCHEMAS
+# ============================================================================
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
+    full_name: str = Field(..., min_length=2, max_length=150)
+    phone: Optional[str] = Field(None, max_length=30)
+    district: str = Field("Coimbatore", max_length=100)
+    village: Optional[str] = Field(None, max_length=150)
+    preferred_language: Literal["en", "ta"] = "en"
+    latitude: Optional[float] = 11.0168
+    longitude: Optional[float] = 76.9558
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=1)
+
+
+class ProfileOut(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    phone: Optional[str]
+    role: str
+    district: str
+    village: Optional[str]
+    preferred_language: str
+    latitude: Optional[float]
+    longitude: Optional[float]
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=150)
+    phone: Optional[str] = Field(None, max_length=30)
+    district: Optional[str] = Field(None, max_length=100)
+    village: Optional[str] = Field(None, max_length=150)
+    preferred_language: Optional[Literal["en", "ta"]] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: ProfileOut
+
+
+# ============================================================================
+# CROP SCHEMAS
+# ============================================================================
+class CropCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    name_ta: Optional[str] = Field(None, max_length=100)
+    variety: str = Field("Local", max_length=100)
+    unit: str = Field("Quintal", max_length=30)
+    is_active: bool = True
+
+
+class CropUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
+    name_ta: Optional[str] = None
+    variety: Optional[str] = None
+    unit: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class CropOut(BaseModel):
+    id: str
+    name: str
+    name_ta: Optional[str]
+    variety: str
+    unit: str
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FarmerCropCreate(BaseModel):
+    crop_id: str
+    expected_quantity: float = Field(10.0, ge=0.0, le=100000.0)
+
+
+class FarmerCropOut(BaseModel):
+    id: str
+    user_id: str
+    crop_id: str
+    expected_quantity: float
+    created_at: datetime
+    crop: CropOut
+
+    class Config:
+        from_attributes = True
+
+
+# ============================================================================
+# MANDI SCHEMAS
+# ============================================================================
+class MandiCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    name_ta: Optional[str] = Field(None, max_length=150)
+    district: str = Field(..., min_length=2, max_length=100)
+    state: str = Field("Tamil Nadu", max_length=100)
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    market_type: str = Field("Regulated Mandi", max_length=80)
+    is_active: bool = True
+
+
+class MandiUpdate(BaseModel):
+    name: Optional[str] = None
+    name_ta: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    market_type: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class MandiOut(BaseModel):
+    id: str
+    name: str
+    name_ta: Optional[str]
+    district: str
+    state: str
+    latitude: float
+    longitude: float
+    market_type: str
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ============================================================================
+# MARKET PRICE SCHEMAS
+# ============================================================================
+class MarketPriceOut(BaseModel):
+    id: str
+    crop_id: str
+    mandi_id: str
+    crop_name: str
+    crop_name_ta: Optional[str] = None
+    mandi_name: str
+    mandi_name_ta: Optional[str] = None
+    district: str
+    state: str
+    variety: str
+    min_price: float
+    max_price: float
+    modal_price: float
+    arrival_quantity: Optional[float]
+    price_date: date
+    source: str
+    source_record_id: Optional[str]
+    data_category: str
+    fetched_at: datetime
+    verification_status: str
+    audit_note: Optional[str] = None
+
+
+class ManualPriceCreate(BaseModel):
+    crop_id: str
+    mandi_id: str
+    variety: str = "Local"
+    min_price: float = Field(..., ge=0)
+    max_price: float = Field(..., ge=0)
+    modal_price: float = Field(..., ge=0)
+    arrival_quantity: Optional[float] = Field(None, ge=0)
+    price_date: date
+    source: str = "Admin Manual Entry (Demo)"
+    data_category: Literal["recent", "historical", "demo", "official"] = "demo"
+    verification_status: Literal["pending", "verified", "rejected"] = "verified"
+
+
+class PriceVerifyRequest(BaseModel):
+    verification_status: Literal["verified", "rejected", "pending"]
+    min_price: Optional[float] = Field(None, ge=0)
+    max_price: Optional[float] = Field(None, ge=0)
+    modal_price: Optional[float] = Field(None, ge=0)
+    audit_note: Optional[str] = Field(None, max_length=500)
+
+
+# ============================================================================
+# PROFIT CALCULATION SCHEMAS
+# ============================================================================
+class ProfitCompareItem(BaseModel):
+    mandi_id: str
+    transport_cost_per_quintal: float = Field(0.0, ge=0)
+    other_cost_per_quintal: float = Field(0.0, ge=0)
+
+
+class ProfitCalculateRequest(BaseModel):
+    crop_id: str
+    quantity_quintals: float = Field(..., gt=0, le=100000)
+    mandi_id: Optional[str] = None
+    modal_price_override: Optional[float] = Field(None, ge=0)
+    transport_cost_per_quintal: float = Field(0.0, ge=0)
+    other_cost_per_quintal: float = Field(0.0, ge=0)
+    farmer_lat: Optional[float] = None
+    farmer_lng: Optional[float] = None
+    compare_mandis: Optional[List[ProfitCompareItem]] = None
+
+
+# ============================================================================
+# ALERTS & NOTIFICATIONS SCHEMAS
+# ============================================================================
+class AlertCreate(BaseModel):
+    crop_id: str
+    mandi_id: Optional[str] = None
+    target_price: float = Field(..., ge=0)
+    condition: Literal[
+        "target_reached",
+        "rises_above",
+        "drops_below",
+        "rises_by_percent",
+        "better_net_return",
+    ] = "rises_above"
+    percentage_threshold: Optional[float] = Field(None, ge=0, le=500)
+    is_active: bool = True
+
+
+class AlertUpdate(BaseModel):
+    target_price: Optional[float] = Field(None, ge=0)
+    condition: Optional[
+        Literal[
+            "target_reached",
+            "rises_above",
+            "drops_below",
+            "rises_by_percent",
+            "better_net_return",
+        ]
+    ] = None
+    percentage_threshold: Optional[float] = Field(None, ge=0, le=500)
+    is_active: Optional[bool] = None
+
+
+class AlertOut(BaseModel):
+    id: str
+    user_id: str
+    crop_id: str
+    crop_name: str
+    mandi_id: Optional[str]
+    mandi_name: Optional[str]
+    target_price: float
+    condition: str
+    percentage_threshold: Optional[float]
+    is_active: bool
+    created_at: datetime
+
+
+class NotificationOut(BaseModel):
+    id: str
+    user_id: str
+    alert_id: Optional[str]
+    market_price_id: Optional[str]
+    title: str
+    message: str
+    crop_name: Optional[str]
+    mandi_name: Optional[str]
+    triggered_price: Optional[float]
+    status: str
+    sent_at: datetime
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ============================================================================
+# PREDICTIONS & ANOMALY SCHEMAS
+# ============================================================================
+class PredictionRequest(BaseModel):
+    crop_id: str
+    mandi_id: str
+    horizon_days: Literal[3, 7] = 3
+
+
+class AnomalyAnalyzeRequest(BaseModel):
+    crop_id: Optional[str] = None
+    mandi_id: Optional[str] = None

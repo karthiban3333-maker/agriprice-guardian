@@ -1,0 +1,8 @@
+crop,variety,mandi,district,state,min_price,max_price,modal_price,arrival_quantity,price_date,source
+Tomato,Hybrid,Pollachi Regulated Market,Coimbatore,Tamil Nadu,2350,2750,2560,195,2026-12-05,CSV Pilot Import (Demo)
+Tomato,Hybrid,Coimbatore MGR Wholesale Market,Coimbatore,Tamil Nadu,2480,2920,2720,220,2026-12-05,CSV Pilot Import (Demo)
+Onion,Small (Shallot),Coimbatore MGR Wholesale Market,Coimbatore,Tamil Nadu,3450,3950,3740,260,2026-12-05,CSV Pilot Import (Demo)
+Banana,Poovan,Pollachi Regulated Market,Coimbatore,Tamil Nadu,2650,3150,2910,165,2026-12-05,CSV Pilot Import (Demo)
+Paddy,ADT-43,Erode Regulated Market,Erode,Tamil Nadu,2220,2540,2410,450,2026-12-05,CSV Pilot Import (Demo)
+Tomato,Hybrid,Kinathukadavu Regulated Market,Coimbatore,Tamil Nadu,4900,5200,5050,180,2026-12-05,CSV Pilot Import (Demo)
+InvalidCrop,Local,Pollachi Regulated Market,Coimbatore,Tamil Nadu,1000,1200,1100,50,2026-12-05,CSV Pilot Import (Demo)
