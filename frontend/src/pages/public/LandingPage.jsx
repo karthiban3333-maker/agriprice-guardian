@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { Link } from "react-router-dom";
 import {
   MapPin,
@@ -11,8 +11,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import PublicNavbar from "../../components/PublicNavbar";
+import LandingHeroStatic from "../../components/LandingHeroStatic";
+import { usePreferences } from "../../context/PreferencesContext";
+
+const LandingHero3D = lazy(() => import("../../components/LandingHero3D"));
 
 export default function LandingPage() {
+  const { canRenderHero3D, tabVisible, reduceEffects, setReduceEffects } = usePreferences();
+
   return (
     <div className="min-h-screen bg-[#F6F8F5] text-[#1D2B24]">
       <PublicNavbar />
@@ -52,22 +58,22 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="bg-white/10 border border-white/15 rounded-2xl p-6 space-y-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#E7A83E]">
-              Decision Intelligence — Not Just Raw Price Tables
-            </h2>
-            <div className="grid sm:grid-cols-2 gap-3.5">
-              {[
-                { title: "Net-Return Ranking", desc: "Ranks mandis after deducting transport & mandi expenses." },
-                { title: "Interactive Mandi Map", desc: "Haversine straight-line distance & color-coded markets." },
-                { title: "AI Price Forecasting", desc: "RandomForest lag model + Moving Average fallback." },
-                { title: "Oversupply Warnings", desc: "Z-score detection on arrival surges & price drops." },
-              ].map((card) => (
-                <div key={card.title} className="bg-[#123D2A] rounded-xl p-4 border border-white/10">
-                  <p className="font-semibold text-sm text-white">{card.title}</p>
-                  <p className="text-xs text-emerald-100/80 mt-1">{card.desc}</p>
-                </div>
-              ))}
+          <div className="space-y-3">
+            {canRenderHero3D ? (
+              <Suspense fallback={<LandingHeroStatic />}>
+                <LandingHero3D tabVisible={tabVisible} />
+              </Suspense>
+            ) : (
+              <LandingHeroStatic />
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setReduceEffects(!reduceEffects)}
+                className="text-[11px] text-emerald-100/80 hover:text-white underline"
+              >
+                {reduceEffects ? "Enable 3D & Motion Effects" : "Reduce Effects (Static 2D Mode)"}
+              </button>
             </div>
           </div>
         </div>
