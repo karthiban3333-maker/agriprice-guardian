@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { BellRing, Trash2, Plus } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { useOffline } from "../../context/OfflineContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState, ConfirmDialog } from "../../components/UI";
 
@@ -15,6 +16,7 @@ const CONDITIONS = [
 
 export default function PriceAlertsPage() {
   const { showToast } = useToast();
+  const { isOnline } = useOffline();
   const [alerts, setAlerts] = useState([]);
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
@@ -176,9 +178,11 @@ export default function PriceAlertsPage() {
           </div>
           <button
             type="submit"
-            className="py-2.5 px-4 rounded-xl bg-[#238653] text-white font-semibold text-sm hover:bg-[#174D35]"
+            disabled={!isOnline}
+            title={!isOnline ? "Creating alerts is disabled while offline" : "Save Alert"}
+            className="py-2.5 px-4 rounded-xl bg-[#238653] text-white font-semibold text-sm hover:bg-[#174D35] disabled:opacity-50"
           >
-            Save Alert
+            {isOnline ? "Save Alert" : "Offline (Read-Only)"}
           </button>
         </form>
       </Card>

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { PreferencesProvider } from "./context/PreferencesContext";
+import { OfflineProvider } from "./context/OfflineContext";
 import { LoadingState } from "./components/UI";
 
 // Public & Auth
@@ -57,7 +58,8 @@ function RoleRoute({ allowedRole, redirectTo, children }) {
 export default function App() {
   return (
     <PreferencesProvider>
-      <AuthProvider>
+      <OfflineProvider>
+        <AuthProvider>
         <ToastProvider>
           <BrowserRouter>
           <Routes>
@@ -119,6 +121,7 @@ export default function App() {
         </BrowserRouter>
       </ToastProvider>
     </AuthProvider>
+    </OfflineProvider>
     </PreferencesProvider>
   );
 }

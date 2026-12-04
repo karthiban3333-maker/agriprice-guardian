@@ -3,6 +3,7 @@ import { Sprout, Trash2, Plus } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
+import { useOffline } from "../../context/OfflineContext";
 import { getT } from "../../utils/i18n";
 import { getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI";
@@ -10,6 +11,7 @@ import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI"
 export default function MyCropsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { isOnline } = useOffline();
   const t = getT(user?.preferred_language);
 
   const [allCrops, setAllCrops] = useState([]);
@@ -104,9 +106,11 @@ export default function MyCropsPage() {
           </div>
           <button
             type="submit"
-            className="py-2.5 px-4 rounded-xl bg-[#238653] text-white text-sm font-semibold hover:bg-[#174D35] flex items-center justify-center gap-2"
+            disabled={!isOnline}
+            title={!isOnline ? "Adding crops is disabled while offline" : t.addCrop}
+            className="py-2.5 px-4 rounded-xl bg-[#238653] text-white text-sm font-semibold hover:bg-[#174D35] disabled:opacity-50 flex items-center justify-center gap-2"
           >
-            <Plus className="w-4 h-4" /> {t.addCrop}
+            <Plus className="w-4 h-4" /> {isOnline ? t.addCrop : "Offline (Read-Only)"}
           </button>
         </form>
       </Card>

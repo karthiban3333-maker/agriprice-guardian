@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Save, Sprout } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
+import { useOffline } from "../../context/OfflineContext";
 import { getT } from "../../utils/i18n";
 import { DISTRICT_COORDS, getErrorMessage } from "../../utils/format";
 import { Card } from "../../components/UI";
@@ -10,6 +11,7 @@ import { Card } from "../../components/UI";
 export default function ProfilePage() {
   const { user, updateProfile } = useAuth();
   const { showToast } = useToast();
+  const { isOnline } = useOffline();
   const t = getT(user?.preferred_language);
 
   const [form, setForm] = useState({
@@ -154,10 +156,11 @@ export default function ProfilePage() {
             </Link>
             <button
               type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#238653] text-white text-sm font-semibold hover:bg-[#174D35]"
+              disabled={saving || !isOnline}
+              title={!isOnline ? "Saving profile is disabled while offline" : t.saveProfile}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#238653] text-white text-sm font-semibold hover:bg-[#174D35] disabled:opacity-50"
             >
-              <Save className="w-4 h-4" /> {t.saveProfile}
+              <Save className="w-4 h-4" /> {isOnline ? t.saveProfile : "Offline (Read-Only)"}
             </button>
           </div>
         </form>

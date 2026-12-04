@@ -25,6 +25,7 @@ import { useAuth } from "../context/AuthContext";
 import { usePreferences } from "../context/PreferencesContext";
 import { getT } from "../utils/i18n";
 import VoiceAssistant from "../components/VoiceAssistant";
+import OfflineBanner from "../components/OfflineBanner";
 import { MotionPage } from "../components/MotionPrimitives";
 
 export default function FarmerLayout() {
@@ -141,6 +142,7 @@ export default function FarmerLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
+        <OfflineBanner />
         <header className="sticky top-0 z-30 bg-[var(--apg-surface)] border-b border-emerald-900/10 dark:border-emerald-200/10 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

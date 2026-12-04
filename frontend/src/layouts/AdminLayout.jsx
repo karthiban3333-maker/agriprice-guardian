@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import OfflineBanner from "../components/OfflineBanner";
 
 const adminNav = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
@@ -108,6 +109,7 @@ export default function AdminLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
+        <OfflineBanner />
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button

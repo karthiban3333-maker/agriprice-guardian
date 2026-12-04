@@ -6,6 +6,13 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  const method = (config.method || "get").toLowerCase();
+  if (typeof navigator !== "undefined" && !navigator.onLine && method !== "get") {
+    return Promise.reject(
+      new Error("Offline mode: write actions are disabled while disconnected. Cached read data remains available.")
+    );
+  }
+
   const token = localStorage.getItem("apg_token");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -14,7 +21,19 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = (response.config?.method || "get").toLowerCase();
+    if (method === "get" && typeof window !== "undefined") {
+      const ts = new Date().toISOString();
+      try {
+        localStorage.setItem("apg_last_sync_at", ts);
+      } catch {
+        // Ignore storage errors
+      }
+      window.dispatchEvent(new CustomEvent("apg:data-synced", { detail: ts }));
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       const path = window.location.pathname;
