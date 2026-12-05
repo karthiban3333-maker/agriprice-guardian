@@ -35,6 +35,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   const _saveSession = (data) => {
+    if (!data || typeof data !== "object" || !data.access_token || !data.user) {
+      throw new Error(
+        "Backend API is not connected on this domain yet. Run locally at http://127.0.0.1:5173 or connect your Render backend URL."
+      );
+    }
     localStorage.setItem("apg_token", data.access_token);
     localStorage.setItem("apg_user", JSON.stringify(data.user));
     setUser(data.user);
