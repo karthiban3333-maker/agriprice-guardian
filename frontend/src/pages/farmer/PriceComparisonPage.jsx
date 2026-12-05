@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { Award, TrendingUp, TrendingDown } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+
+const PriceComparison3DChart = lazy(() => import("../../components/PriceComparison3DChart"));
 
 export default function PriceComparisonPage() {
   const { user } = useAuth();
@@ -16,6 +18,7 @@ export default function PriceComparisonPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [show3D, setShow3D] = useState(false);
 
   useEffect(() => {
     Promise.all([api.get("/api/crops"), api.get("/api/mandis")]).then(([cRes, mRes]) => {
@@ -124,22 +127,37 @@ export default function PriceComparisonPage() {
       ) : data && data.markets.length > 0 ? (
         <>
           <Card className="p-5">
-            <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300 mb-3">
-              Gross Value vs. Estimated Take-Home Net ({quantity} Quintals)
-            </h3>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.markets}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="mandi_name" tick={{ fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={55} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(val) => formatINR(val)} />
-                  <Legend />
-                  <Bar dataKey="gross_selling_value" name="Gross Selling Value" fill="#E7A83E" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="estimated_net_return" name="Est. Net Profit" fill="#238653" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-300">
+                Gross Value vs. Estimated Take-Home Net ({quantity} Quintals)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShow3D((v) => !v)}
+                className="px-3 py-1.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-bold hover:bg-[#d5ebd9]"
+              >
+                {show3D ? "2D Chart (Default)" : "3D View"}
+              </button>
             </div>
+            {show3D ? (
+              <Suspense fallback={<div className="h-64 rounded-2xl bg-slate-100 animate-pulse" />}>
+                <PriceComparison3DChart markets={data.markets} />
+              </Suspense>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.markets}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="mandi_name" tick={{ fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={55} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(val) => formatINR(val)} />
+                    <Legend />
+                    <Bar dataKey="gross_selling_value" name="Gross Selling Value" fill="#E7A83E" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="estimated_net_return" name="Est. Net Profit" fill="#238653" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </Card>
 
           <Card className="overflow-hidden">

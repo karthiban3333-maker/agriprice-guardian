@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from app.core.security import require_farmer
+from app.core.security import require_farmer, require_registered_farmer
 from app.database import get_db
 from app.models.models import PriceAlert, Crop, Mandi, MarketPrice, Profile
 from app.schemas.schemas import AlertCreate, AlertUpdate, AlertOut
@@ -51,7 +51,7 @@ def list_my_alerts(
 @router.post("", response_model=AlertOut, status_code=status.HTTP_201_CREATED)
 def create_alert(
     payload: AlertCreate,
-    current_user: Profile = Depends(require_farmer),
+    current_user: Profile = Depends(require_registered_farmer),
     db: Session = Depends(get_db),
 ):
     crop = db.query(Crop).filter(Crop.id == payload.crop_id).first()

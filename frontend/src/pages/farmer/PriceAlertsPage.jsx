@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { BellRing, Trash2, Plus } from "lucide-react";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useOffline } from "../../context/OfflineContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState, ConfirmDialog } from "../../components/UI";
+import SaveAccountModal from "../../components/SaveAccountModal";
 
 const CONDITIONS = [
   { value: "target_reached", label: "Target price reached (>= target)" },
@@ -15,6 +17,7 @@ const CONDITIONS = [
 ];
 
 export default function PriceAlertsPage() {
+  const { user } = useAuth();
   const { showToast } = useToast();
   const { isOnline } = useOffline();
   const [alerts, setAlerts] = useState([]);
@@ -23,6 +26,7 @@ export default function PriceAlertsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleteId, setDeleteId] = useState(null);
+  const [showSaveModal, setShowSaveModal] = useState(false);
 
   const [form, setForm] = useState({
     crop_id: "",
@@ -60,6 +64,10 @@ export default function PriceAlertsPage() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (user?.is_guest) {
+      setShowSaveModal(true);
+      return;
+    }
     try {
       await api.post("/api/alerts", {
         crop_id: form.crop_id,
@@ -103,6 +111,11 @@ export default function PriceAlertsPage() {
 
   return (
     <div className="space-y-6">
+      <SaveAccountModal
+        open={showSaveModal}
+        onClose={() => setShowSaveModal(false)}
+        onSaved={() => loadData()}
+      />
       <div>
         <h2 className="text-xl font-bold text-[#174D35]">My Price Alerts</h2>
         <p className="text-xs text-slate-600 mt-0.5">

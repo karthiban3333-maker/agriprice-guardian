@@ -1,5 +1,5 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin,
   Calculator,
@@ -9,44 +9,161 @@ import {
   CheckCircle2,
   ShieldCheck,
   BellRing,
+  Sprout,
+  Store,
+  Sparkles,
+  QrCode,
+  Loader2,
+  Navigation,
 } from "lucide-react";
 import PublicNavbar from "../../components/PublicNavbar";
 import LandingHeroStatic from "../../components/LandingHeroStatic";
+import WhatsAppShareButton from "../../components/WhatsAppShareButton";
+import { useAuth } from "../../context/AuthContext";
+import { DISTRICT_COORDS, getErrorMessage } from "../../utils/format";
 
 export default function LandingPage() {
+  const { startGuestSession } = useAuth();
+  const navigate = useNavigate();
+  const [guestDistrict, setGuestDistrict] = useState("Coimbatore");
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [guestError, setGuestError] = useState("");
+
+  const handleTryGuest = async (useGps = false) => {
+    setGuestBusy(true);
+    setGuestError("");
+    const fallback = DISTRICT_COORDS[guestDistrict] || DISTRICT_COORDS.Coimbatore;
+    let lat = fallback.lat;
+    let lng = fallback.lng;
+
+    if (useGps && typeof navigator !== "undefined" && navigator.geolocation) {
+      try {
+        const pos = await new Promise((resolve, reject) =>
+          navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 4000 })
+        );
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+      } catch {
+        // Use district centroid cleanly if GPS denied
+      }
+    }
+
+    try {
+      await startGuestSession({
+        full_name: "Guest Farmer",
+        district: guestDistrict,
+        preferred_language: "ta",
+        latitude: lat,
+        longitude: lng,
+      });
+      navigate("/farmer");
+    } catch (err) {
+      setGuestError(getErrorMessage(err));
+    } finally {
+      setGuestBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F6F8F5] text-[#1D2B24]">
       <PublicNavbar />
 
       {/* Hero Section */}
       <section className="bg-[#174D35] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24 grid lg:grid-cols-2 gap-12 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 grid lg:grid-cols-2 gap-12 items-center">
           <div>
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#238653] text-xs font-semibold text-emerald-50 mb-5">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#238653] text-xs font-semibold text-emerald-50 mb-4">
               Coimbatore &amp; Tamil Nadu Market Intelligence Pilot
             </span>
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight">
               Protect Your Harvest Profit Before You Dispatch to a Mandi
             </h1>
-            <p className="mt-5 text-base sm:text-lg text-emerald-100/90 leading-relaxed">
-              Farmers frequently lose 10–25% of potential income by selling at the nearest market without visibility into nearby mandi rates, transport deductions, or sudden oversupply. AgriPrice Guardian turns market records into clear net-return decisions.
+            <p className="mt-4 text-base sm:text-lg text-emerald-100/90 leading-relaxed">
+              இன்றைய மண்டி விலை, போக்குவரத்து கழித்த நிகர லாபம், மற்றும் அங்கீகரிக்கப்பட்ட வியாபாரிகளை எளிதாக ஒப்பிடுங்கள்.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link
-                to="/register"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#E7A83E] text-[#1D2B24] font-bold text-sm hover:bg-amber-400 transition-colors"
-              >
-                Register as Farmer <ArrowRight className="w-4 h-4" />
-              </Link>
+
+            {/* Primary Three-Role Entry Cards */}
+            <div className="mt-7 grid sm:grid-cols-2 gap-3">
               <Link
                 to="/login"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#238653] text-white font-semibold text-sm hover:bg-emerald-600 transition-colors"
+                className="flex items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-[#E7A83E] text-[#1D2B24] font-extrabold text-base hover:bg-amber-400 transition-colors min-h-[60px]"
               >
-                Farmer Login
+                <span className="flex items-center gap-3">
+                  <Sprout className="w-6 h-6 shrink-0" />
+                  <span>
+                    நான் விவசாயி
+                    <span className="block text-xs font-bold opacity-80">I&apos;m a Farmer</span>
+                  </span>
+                </span>
+                <ArrowRight className="w-5 h-5 shrink-0" />
+              </Link>
+
+              <Link
+                to="/dealer/login"
+                className="flex items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-[#238653] text-white font-extrabold text-base hover:bg-emerald-600 transition-colors min-h-[60px]"
+              >
+                <span className="flex items-center gap-3">
+                  <Store className="w-6 h-6 shrink-0" />
+                  <span>
+                    நான் மண்டி வியாபாரி
+                    <span className="block text-xs font-semibold text-emerald-100">I&apos;m a Mandi Dealer</span>
+                  </span>
+                </span>
+                <ArrowRight className="w-5 h-5 shrink-0" />
+              </Link>
+            </div>
+
+            {/* Instant Guest Exploration Box */}
+            <div className="mt-4 p-4 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-200 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#E7A83E]" /> உள்நுழையாமல் பார்க்க / Try without login
+                </span>
+                <select
+                  aria-label="Select District"
+                  value={guestDistrict}
+                  onChange={(e) => setGuestDistrict(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl bg-[#174D35] border border-white/30 text-xs font-semibold text-white"
+                >
+                  {Object.keys(DISTRICT_COORDS).map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+              {guestError && <p className="text-xs text-amber-200">{guestError}</p>}
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={guestBusy}
+                  onClick={() => handleTryGuest(false)}
+                  className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-white text-[#174D35] font-extrabold text-sm hover:bg-emerald-50 flex items-center justify-center gap-2 transition-colors"
+                >
+                  {guestBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                  <span>உள்நுழையாமல் பார்க்க • Try Without Login</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={guestBusy}
+                  onClick={() => handleTryGuest(true)}
+                  title="Use GPS location"
+                  className="min-h-[46px] px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Navigation className="w-4 h-4" /> GPS
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <WhatsAppShareButton label="WhatsApp Share" className="text-xs px-3.5 py-2 min-h-[40px]" />
+              <Link
+                to="/qr"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/25 text-white text-xs font-semibold hover:bg-white/10 min-h-[40px]"
+              >
+                <QrCode className="w-4 h-4" /> Printable QR Poster
               </Link>
               <Link
                 to="/admin/login"
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl border border-white/25 text-white font-medium text-sm hover:bg-white/10 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/25 text-white text-xs font-medium hover:bg-white/10 min-h-[40px]"
               >
                 <ShieldCheck className="w-4 h-4" /> Admin Portal
               </Link>

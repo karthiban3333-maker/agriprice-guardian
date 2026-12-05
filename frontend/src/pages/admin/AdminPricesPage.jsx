@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState, EmptyState } from "../../components/UI";
 
 export default function AdminPricesPage() {
   const { showToast } = useToast();
@@ -34,23 +34,48 @@ export default function AdminPricesPage() {
     source: "Admin Manual Entry (Demo)",
   });
 
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+
+  const loadCatalog = async () => {
+    const [cRes, mRes, rRes] = await Promise.allSettled([
+      api.get("/api/crops"),
+      api.get("/api/mandis"),
+      api.get("/api/admin/reference-prices"),
+    ]);
+    if (cRes.status === "fulfilled") {
+      const cList = Array.isArray(cRes.value.data) ? cRes.value.data : [];
+      setCrops(cList);
+      if (cList.length > 0) {
+        setForm((f) => ({ ...f, crop_id: f.crop_id || cList[0].id }));
+        setRefForm((rf) => ({ ...rf, crop_id: rf.crop_id || cList[0].id }));
+      }
+    }
+    if (mRes.status === "fulfilled") {
+      const mList = Array.isArray(mRes.value.data) ? mRes.value.data : [];
+      setMandis(mList);
+      if (mList.length > 0) {
+        setForm((f) => ({ ...f, mandi_id: f.mandi_id || mList[0].id }));
+      }
+    }
+    if (rRes.status === "fulfilled") {
+      setRefPrices(Array.isArray(rRes.value.data) ? rRes.value.data : []);
+    }
+    setCatalogLoaded(true);
+  };
+
   const loadData = async () => {
-    setLoading(true);
+    if (!catalogLoaded) setLoading(true);
     setError("");
     try {
-      const [pRes, cRes, mRes, rRes] = await Promise.all([
+      const [pricesResult] = await Promise.allSettled([
         api.get("/api/admin/prices", { params: { verification_status: statusFilter || undefined, limit: 100 } }),
-        api.get("/api/crops"),
-        api.get("/api/mandis"),
-        api.get("/api/admin/reference-prices"),
+        catalogLoaded ? Promise.resolve() : loadCatalog(),
       ]);
-      setPrices(pRes.data);
-      setCrops(cRes.data);
-      setMandis(mRes.data);
-      setRefPrices(rRes.data);
-      if (cRes.data.length > 0 && !form.crop_id) setForm((f) => ({ ...f, crop_id: cRes.data[0].id }));
-      if (cRes.data.length > 0 && !refForm.crop_id) setRefForm((f) => ({ ...f, crop_id: cRes.data[0].id }));
-      if (mRes.data.length > 0 && !form.mandi_id) setForm((f) => ({ ...f, mandi_id: mRes.data[0].id }));
+      if (pricesResult.status === "fulfilled") {
+        setPrices(Array.isArray(pricesResult.value.data) ? pricesResult.value.data : []);
+      } else {
+        setError(getErrorMessage(pricesResult.reason));
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -107,7 +132,7 @@ export default function AdminPricesPage() {
     }
   };
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadData} />;
 
   return (
@@ -196,30 +221,41 @@ export default function AdminPricesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {prices.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-bold">{p.crop_name} ({p.variety})</td>
-                  <td className="px-4 py-2.5">{p.mandi_name}</td>
-                  <td className="px-4 py-2.5">
-                    {formatINR(p.min_price)} / {formatINR(p.max_price)} / <strong className="text-[#174D35]">{formatINR(p.modal_price)}</strong>
-                  </td>
-                  <td className="px-4 py-2.5">{formatDate(p.price_date)}</td>
-                  <td className="px-4 py-2.5 text-slate-500">{p.source}</td>
-                  <td className="px-4 py-2.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                        p.verification_status === "verified"
-                          ? "bg-[#E8F3EA] text-[#174D35]"
-                          : p.verification_status === "pending"
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-red-100 text-red-700"
-                      }`}
-                    >
-                      {p.verification_status}
-                    </span>
+              {prices.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8">
+                    <EmptyState
+                      title="No market price records found"
+                      description="No prices match the selected status filter yet. Publish a verified price above or clear the filter."
+                    />
                   </td>
                 </tr>
-              ))}
+              ) : (
+                prices.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-2.5 font-bold">{p.crop_name} ({p.variety})</td>
+                    <td className="px-4 py-2.5">{p.mandi_name}</td>
+                    <td className="px-4 py-2.5">
+                      {formatINR(p.min_price)} / {formatINR(p.max_price)} / <strong className="text-[#174D35]">{formatINR(p.modal_price)}</strong>
+                    </td>
+                    <td className="px-4 py-2.5">{formatDate(p.price_date)}</td>
+                    <td className="px-4 py-2.5 text-slate-500">{p.source}</td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          p.verification_status === "verified"
+                            ? "bg-[#E8F3EA] text-[#174D35]"
+                            : p.verification_status === "pending"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-700"
+                        }`}
+                      >
+                        {p.verification_status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

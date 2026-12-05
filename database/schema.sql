@@ -364,3 +364,123 @@ CREATE POLICY "Farmers manage own transport costs" ON public.transport_costs
 -- Admin-only tables
 CREATE POLICY "Admins manage data imports" ON public.data_imports
     FOR ALL USING (public.is_admin());
+
+-- ============================================================================
+-- PHASE 1 & 2 ADDITIVE SCHEMA (GUEST FARMER, PHONE OTP/PIN & MANDI DEALER MARKETPLACE)
+-- Non-destructive alterations & new tables
+-- ============================================================================
+ALTER TABLE public.profiles ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pin_hash TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pin_failed_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ;
+ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_role_check CHECK (role IN ('farmer', 'dealer', 'admin'));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_phone_unique ON public.profiles(phone) WHERE phone IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.otp_verifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phone TEXT NOT NULL,
+    otp_hash TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT 'login',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_otp_phone ON public.otp_verifications(phone);
+
+CREATE TABLE IF NOT EXISTS public.dealer_profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES public.profiles(id) ON DELETE CASCADE,
+    mandi_id UUID NOT NULL REFERENCES public.mandis(id) ON DELETE RESTRICT,
+    business_name TEXT NOT NULL,
+    licence_no TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.buy_bids (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dealer_id UUID NOT NULL REFERENCES public.dealer_profiles(id) ON DELETE CASCADE,
+    crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
+    price_per_quintal NUMERIC(10, 2) NOT NULL CHECK (price_per_quintal > 0),
+    min_qty_kg NUMERIC(10, 2) NOT NULL DEFAULT 50 CHECK (min_qty_kg > 0),
+    max_qty_kg NUMERIC(10, 2) NOT NULL DEFAULT 10000 CHECK (max_qty_kg >= min_qty_kg),
+    valid_until TIMESTAMPTZ NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+    is_flagged BOOLEAN NOT NULL DEFAULT FALSE,
+    flag_reason TEXT,
+    grade TEXT NOT NULL DEFAULT 'ANY' CHECK (grade IN ('A', 'B', 'C', 'ANY')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.buy_bids ADD COLUMN IF NOT EXISTS grade TEXT NOT NULL DEFAULT 'ANY';
+CREATE INDEX IF NOT EXISTS idx_buy_bids_crop_active ON public.buy_bids(crop_id, is_active, valid_until);
+
+CREATE TABLE IF NOT EXISTS public.farmer_stocks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
+    quantity_kg NUMERIC(10, 2) NOT NULL CHECK (quantity_kg > 0),
+    grade TEXT NOT NULL DEFAULT 'B' CHECK (grade IN ('A', 'B', 'C')),
+    expected_price_per_quintal NUMERIC(10, 2),
+    ready_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'matched', 'sold', 'withdrawn')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.farmer_stocks ADD COLUMN IF NOT EXISTS grade TEXT NOT NULL DEFAULT 'B';
+CREATE INDEX IF NOT EXISTS idx_farmer_stocks_user ON public.farmer_stocks(user_id, status);
+
+CREATE TABLE IF NOT EXISTS public.interests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    farmer_stock_id UUID NOT NULL REFERENCES public.farmer_stocks(id) ON DELETE CASCADE,
+    bid_id UUID REFERENCES public.buy_bids(id) ON DELETE SET NULL,
+    dealer_id UUID REFERENCES public.dealer_profiles(id) ON DELETE CASCADE,
+    initiator TEXT NOT NULL CHECK (initiator IN ('farmer', 'dealer')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'expired')),
+    token_no INTEGER,
+    slot_date DATE,
+    slot_label TEXT,
+    note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS token_no INTEGER;
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS slot_date DATE;
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS slot_label TEXT;
+CREATE INDEX IF NOT EXISTS idx_interests_stock_dealer ON public.interests(farmer_stock_id, dealer_id, status);
+
+ALTER TABLE public.otp_verifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.dealer_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.buy_bids ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.farmer_stocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.interests ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Dealers manage own profile" ON public.dealer_profiles
+    FOR ALL USING (auth.uid() = user_id OR public.is_admin()) WITH CHECK (auth.uid() = user_id OR public.is_admin());
+
+CREATE POLICY "Dealers manage own bids" ON public.buy_bids
+    FOR ALL USING (
+        EXISTS (SELECT 1 FROM public.dealer_profiles dp WHERE dp.id = dealer_id AND dp.user_id = auth.uid())
+        OR public.is_admin()
+    );
+CREATE POLICY "Authenticated read active approved bids" ON public.buy_bids
+    FOR SELECT USING (is_active = TRUE AND is_flagged = FALSE);
+
+CREATE POLICY "Farmers manage own stocks" ON public.farmer_stocks
+    FOR ALL USING (auth.uid() = user_id OR public.is_admin()) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Approved dealers view available farmer stocks" ON public.farmer_stocks
+    FOR SELECT USING (
+        status = 'available' AND EXISTS (
+            SELECT 1 FROM public.dealer_profiles dp WHERE dp.user_id = auth.uid() AND dp.status = 'approved'
+        )
+    );
+
+CREATE POLICY "Participants read own interests" ON public.interests
+    FOR SELECT USING (
+        EXISTS (SELECT 1 FROM public.farmer_stocks fs WHERE fs.id = farmer_stock_id AND fs.user_id = auth.uid())
+        OR EXISTS (SELECT 1 FROM public.dealer_profiles dp WHERE dp.id = dealer_id AND dp.user_id = auth.uid())
+        OR public.is_admin()
+    );

@@ -24,10 +24,10 @@ class Profile(Base):
     __tablename__ = "profiles"
 
     id = Column(String(36), primary_key=True, default=gen_uuid)
-    email = Column(String(255), unique=True, nullable=False, index=True)
+    email = Column(String(255), unique=True, nullable=True, index=True)
     password_hash = Column(String(255), nullable=True)
     full_name = Column(String(150), nullable=False)
-    phone = Column(String(30), nullable=True)
+    phone = Column(String(30), unique=True, nullable=True, index=True)
     role = Column(String(20), nullable=False, default="farmer", index=True)
     district = Column(String(100), nullable=False, default="Coimbatore")
     village = Column(String(150), nullable=True)
@@ -35,7 +35,15 @@ class Profile(Base):
     latitude = Column(Float, nullable=True, default=11.0168)
     longitude = Column(Float, nullable=True, default=76.9558)
     is_active = Column(Boolean, nullable=False, default=True)
+    is_guest = Column(Boolean, nullable=False, default=False)
+    pin_hash = Column(String(255), nullable=True)
+    pin_failed_attempts = Column(Integer, nullable=False, default=0)
+    pin_locked_until = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    @property
+    def has_pin(self) -> bool:
+        return bool(self.pin_hash)
 
     farmer_crops = relationship("FarmerCrop", back_populates="user", cascade="all, delete-orphan")
     price_alerts = relationship("PriceAlert", back_populates="user", cascade="all, delete-orphan")
@@ -279,3 +287,95 @@ class SharedTransportParticipant(Base):
 
     pool = relationship("SharedTransportPool", back_populates="participants")
     user = relationship("Profile")
+
+
+# ============================================================================
+# PHONE OTP & TWO-WAY MANDI DEALER MARKETPLACE MODELS
+# ============================================================================
+class OtpVerification(Base):
+    __tablename__ = "otp_verifications"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    phone = Column(String(30), nullable=False, index=True)
+    otp_hash = Column(String(255), nullable=False)
+    purpose = Column(String(30), nullable=False, default="login")
+    attempts = Column(Integer, nullable=False, default=0)
+    used = Column(Boolean, nullable=False, default=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class DealerProfile(Base):
+    __tablename__ = "dealer_profiles"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    mandi_id = Column(String(36), ForeignKey("mandis.id", ondelete="RESTRICT"), nullable=False, index=True)
+    business_name = Column(String(180), nullable=False)
+    licence_no = Column(String(100), nullable=True)
+    status = Column(String(20), nullable=False, default="pending", index=True)  # pending | approved | rejected
+    is_demo = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile")
+    mandi = relationship("Mandi")
+    buy_bids = relationship("BuyBid", back_populates="dealer", cascade="all, delete-orphan")
+
+
+class BuyBid(Base):
+    __tablename__ = "buy_bids"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    dealer_id = Column(String(36), ForeignKey("dealer_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
+    price_per_quintal = Column(Float, nullable=False)
+    min_qty_kg = Column(Float, nullable=False, default=50.0)
+    max_qty_kg = Column(Float, nullable=False, default=10000.0)
+    grade = Column(String(10), nullable=False, default="ANY")  # A | B | C | ANY
+    valid_until = Column(DateTime, nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True, index=True)
+    is_demo = Column(Boolean, nullable=False, default=False)
+    is_flagged = Column(Boolean, nullable=False, default=False, index=True)
+    flag_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    dealer = relationship("DealerProfile", back_populates="buy_bids")
+    crop = relationship("Crop")
+
+
+class FarmerStock(Base):
+    __tablename__ = "farmer_stocks"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    user_id = Column(String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True)
+    crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
+    quantity_kg = Column(Float, nullable=False)
+    grade = Column(String(10), nullable=False, default="B")  # A | B | C
+    expected_price_per_quintal = Column(Float, nullable=True)
+    ready_date = Column(Date, nullable=False)
+    status = Column(String(20), nullable=False, default="available", index=True)  # available | matched | sold | withdrawn
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    user = relationship("Profile")
+    crop = relationship("Crop")
+
+
+class Interest(Base):
+    __tablename__ = "interests"
+
+    id = Column(String(36), primary_key=True, default=gen_uuid)
+    farmer_stock_id = Column(String(36), ForeignKey("farmer_stocks.id", ondelete="CASCADE"), nullable=False, index=True)
+    bid_id = Column(String(36), ForeignKey("buy_bids.id", ondelete="SET NULL"), nullable=True, index=True)
+    dealer_id = Column(String(36), ForeignKey("dealer_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
+    initiator = Column(String(20), nullable=False)  # farmer | dealer
+    status = Column(String(20), nullable=False, default="pending", index=True)  # pending | accepted | declined | expired
+    token_no = Column(Integer, nullable=True)
+    slot_date = Column(Date, nullable=True)
+    slot_label = Column(String(50), nullable=True)
+    note = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    farmer_stock = relationship("FarmerStock")
+    bid = relationship("BuyBid")
+    dealer = relationship("DealerProfile")

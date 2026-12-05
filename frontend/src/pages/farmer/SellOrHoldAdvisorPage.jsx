@@ -24,11 +24,11 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { getT } from "../../utils/i18n";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function SellOrHoldAdvisorPage() {
   const { user } = useAuth();
-  const { showToast } = useToast();
+  useToast();
   const lang = user?.preferred_language || "en";
   const t = getT(lang);
 
@@ -66,9 +66,7 @@ export default function SellOrHoldAdvisorPage() {
       });
       setResult(res.data);
     } catch (err) {
-      const msg = getErrorMessage(err);
-      setError(msg);
-      showToast(msg, "error");
+      setError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -78,7 +76,7 @@ export default function SellOrHoldAdvisorPage() {
     if (cropId) runAdvisor();
   }, [cropId]);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
 
   const confidenceColor = {
     High: "bg-[#E8F3EA] text-[#174D35]",
@@ -154,34 +152,31 @@ export default function SellOrHoldAdvisorPage() {
       {error && <ErrorState message={error} onRetry={runAdvisor} />}
 
       {submitting && !result ? (
-        <LoadingState message="Evaluating mandis, forecasts, spoilage, and weather risk..." />
+        <SkeletonDashboard />
       ) : result ? (
         <div className="space-y-5">
           {/* Primary Verdict Card */}
           <Card
-            className={`p-6 border-2 ${
-              result.verdict === "HOLD"
-                ? "border-[#E7A83E] bg-amber-50/30 dark:bg-amber-950/20"
-                : "border-[#238653] bg-[#E8F3EA]/40 dark:bg-emerald-950/20"
-            }`}
+            className={`p-6 border-2 ${result.verdict === "HOLD"
+              ? "border-[#E7A83E] bg-amber-50/30 dark:bg-amber-950/20"
+              : "border-[#238653] bg-[#E8F3EA]/40 dark:bg-emerald-950/20"
+              }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <span
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold tracking-wide ${
-                    result.verdict === "HOLD"
-                      ? "bg-[#E7A83E] text-[#1D2B24]"
-                      : "bg-[#174D35] text-white"
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold tracking-wide ${result.verdict === "HOLD"
+                    ? "bg-[#E7A83E] text-[#1D2B24]"
+                    : "bg-[#174D35] text-white"
+                    }`}
                 >
                   {result.verdict === "HOLD"
                     ? `${t.holdBadge} ${result.hold_days} ${t.daysLabel}`
                     : t.sellNowBadge}
                 </span>
                 <span
-                  className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                    confidenceColor[result.confidence] || confidenceColor.Low
-                  }`}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold ${confidenceColor[result.confidence] || confidenceColor.Low
+                    }`}
                 >
                   {t.confidenceLabel}: {result.confidence}
                 </span>
@@ -224,9 +219,8 @@ export default function SellOrHoldAdvisorPage() {
               <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-emerald-900/10">
                 <span className="text-xs text-slate-500 dark:text-slate-400 block">{t.upliftLabel}</span>
                 <span
-                  className={`text-2xl font-extrabold ${
-                    result.uplift_vs_sell_now > 0 ? "text-[#238653]" : "text-slate-700 dark:text-slate-200"
-                  }`}
+                  className={`text-2xl font-extrabold ${result.uplift_vs_sell_now > 0 ? "text-[#238653]" : "text-slate-700 dark:text-slate-200"
+                    }`}
                 >
                   {result.uplift_vs_sell_now >= 0 ? "+" : ""}
                   {formatINR(result.uplift_vs_sell_now)}

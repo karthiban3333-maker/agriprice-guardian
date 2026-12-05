@@ -1,23 +1,312 @@
+import secrets
+from datetime import datetime, timedelta
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import (
     hash_password,
     verify_password,
     create_access_token,
+    decode_token,
     get_current_user,
+    security_scheme,
 )
 from app.database import get_db
-from app.models.models import Profile
+from app.models.models import Profile, OtpVerification
 from app.schemas.schemas import (
     RegisterRequest,
     LoginRequest,
     AuthResponse,
     ProfileOut,
     ProfileUpdateRequest,
+    GuestAuthRequest,
+    OtpSendRequest,
+    OtpVerifyRequest,
+    PinSetRequest,
+    PinLoginRequest,
 )
+from app.services.sms_provider import get_sms_provider, normalize_phone
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+def _get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[Profile]:
+    if not credentials or not credentials.credentials:
+        return None
+    try:
+        payload = decode_token(credentials.credentials)
+        user_id = payload.get("sub")
+        if not user_id:
+            return None
+        return db.query(Profile).filter(Profile.id == user_id).first()
+    except HTTPException:
+        return None
+
+
+@router.post("/guest", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+def create_guest_session(payload: GuestAuthRequest, db: Session = Depends(get_db)):
+    user = Profile(
+        email=None,
+        phone=None,
+        password_hash=None,
+        full_name=(payload.full_name or "Guest Farmer").strip(),
+        role="farmer",
+        is_guest=True,
+        district=payload.district.strip() or "Coimbatore",
+        village=payload.village.strip() if payload.village else None,
+        preferred_language=payload.preferred_language,
+        latitude=payload.latitude if payload.latitude is not None else 11.0168,
+        longitude=payload.longitude if payload.longitude is not None else 76.9558,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(user.id, None, user.role)
+    return AuthResponse(access_token=token, user=ProfileOut.model_validate(user))
+
+
+def issue_and_send_otp(db: Session, phone: str, purpose: str = "login") -> dict:
+    try:
+        norm_phone = normalize_phone(phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    now = datetime.utcnow()
+    window_start = now - timedelta(minutes=settings.OTP_RATE_WINDOW_MINUTES)
+    recent_count = (
+        db.query(OtpVerification)
+        .filter(OtpVerification.phone == norm_phone, OtpVerification.created_at >= window_start)
+        .count()
+    )
+    if recent_count >= settings.OTP_RATE_LIMIT_PER_WINDOW:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many OTP requests. Please wait {settings.OTP_RATE_WINDOW_MINUTES} minutes before retrying.",
+        )
+
+    code = settings.DEMO_OTP.strip() if settings.DEMO_OTP.strip() else f"{secrets.randbelow(900000) + 100000}"
+    record = OtpVerification(
+        phone=norm_phone,
+        otp_hash=hash_password(code),
+        purpose=purpose,
+        attempts=0,
+        used=False,
+        expires_at=now + timedelta(minutes=settings.OTP_EXPIRY_MINUTES),
+    )
+    db.add(record)
+    db.commit()
+
+    provider = get_sms_provider()
+    delivery = provider.send_otp(norm_phone, code)
+    resp = {
+        "sent": True,
+        "phone": norm_phone,
+        "expires_in_seconds": settings.OTP_EXPIRY_MINUTES * 60,
+        "provider": delivery.get("provider", "console"),
+    }
+    if settings.DEMO_OTP.strip():
+        resp["demo_mode"] = True
+    return resp
+
+
+def verify_phone_otp_record(db: Session, phone: str, otp: str) -> str:
+    try:
+        norm_phone = normalize_phone(phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    now = datetime.utcnow()
+    record = (
+        db.query(OtpVerification)
+        .filter(OtpVerification.phone == norm_phone, OtpVerification.used.is_(False))
+        .order_by(OtpVerification.created_at.desc())
+        .first()
+    )
+    if not record:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No active OTP found. Please request a new OTP.")
+    if record.expires_at < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OTP has expired. Please request a new OTP.")
+    if record.attempts >= settings.OTP_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Maximum OTP attempts exceeded. Please request a new OTP.",
+        )
+
+    cleaned_otp = otp.strip()
+    demo_code = settings.DEMO_OTP.strip()
+    is_valid = verify_password(cleaned_otp, record.otp_hash) or (bool(demo_code) and cleaned_otp == demo_code)
+    if not is_valid:
+        record.attempts += 1
+        db.commit()
+        remaining = max(0, settings.OTP_MAX_ATTEMPTS - record.attempts)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid OTP. {remaining} attempts remaining.",
+        )
+
+    record.used = True
+    db.commit()
+    return norm_phone
+
+
+@router.post("/otp/send")
+def send_otp(payload: OtpSendRequest, db: Session = Depends(get_db)):
+    return issue_and_send_otp(db, payload.phone, payload.purpose)
+
+
+@router.post("/otp/verify", response_model=AuthResponse)
+def verify_otp(
+    payload: OtpVerifyRequest,
+    optional_user: Optional[Profile] = Depends(_get_optional_current_user),
+    db: Session = Depends(get_db),
+):
+    norm_phone = verify_phone_otp_record(db, payload.phone, payload.otp)
+    existing_phone_user = db.query(Profile).filter(Profile.phone == norm_phone).first()
+
+    # If the caller is currently a guest session, upgrade THAT SAME profile row in-place!
+    if optional_user and getattr(optional_user, "is_guest", False):
+        if existing_phone_user and existing_phone_user.id != optional_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This mobile number already has a registered account. Please sign in with OTP or PIN.",
+            )
+        optional_user.phone = norm_phone
+        optional_user.is_guest = False
+        if payload.full_name and payload.full_name.strip():
+            optional_user.full_name = payload.full_name.strip()
+        if payload.district and payload.district.strip():
+            optional_user.district = payload.district.strip()
+        if payload.village is not None:
+            optional_user.village = payload.village.strip() or None
+        if payload.preferred_language:
+            optional_user.preferred_language = payload.preferred_language
+        if payload.latitude is not None:
+            optional_user.latitude = payload.latitude
+        if payload.longitude is not None:
+            optional_user.longitude = payload.longitude
+        optional_user.pin_failed_attempts = 0
+        optional_user.pin_locked_until = None
+        db.commit()
+        db.refresh(optional_user)
+        token = create_access_token(optional_user.id, optional_user.email, optional_user.role)
+        return AuthResponse(access_token=token, user=ProfileOut.model_validate(optional_user))
+
+    user = existing_phone_user
+    if not user:
+        user = Profile(
+            email=None,
+            phone=norm_phone,
+            password_hash=None,
+            full_name=(payload.full_name or "Farmer").strip(),
+            role="farmer",
+            is_guest=False,
+            district=(payload.district or "Coimbatore").strip(),
+            village=payload.village.strip() if payload.village else None,
+            preferred_language=payload.preferred_language or "ta",
+            latitude=payload.latitude if payload.latitude is not None else 11.0168,
+            longitude=payload.longitude if payload.longitude is not None else 76.9558,
+            is_active=True,
+        )
+        db.add(user)
+    else:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account has been deactivated by an administrator.",
+            )
+        # OTP verification also unlocks a locked PIN
+        user.pin_failed_attempts = 0
+        user.pin_locked_until = None
+
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(user.id, user.email, user.role)
+    return AuthResponse(access_token=token, user=ProfileOut.model_validate(user))
+
+
+@router.post("/pin/set", response_model=ProfileOut)
+def set_pin(
+    payload: PinSetRequest,
+    current_user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if getattr(current_user, "is_guest", False) or not current_user.phone:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your mobile number with OTP before setting a 4-digit PIN.",
+        )
+    current_user.pin_hash = hash_password(payload.pin)
+    current_user.pin_failed_attempts = 0
+    current_user.pin_locked_until = None
+    db.commit()
+    db.refresh(current_user)
+    return ProfileOut.model_validate(current_user)
+
+
+@router.post("/pin/login", response_model=AuthResponse)
+def login_with_pin(payload: PinLoginRequest, db: Session = Depends(get_db)):
+    try:
+        norm_phone = normalize_phone(payload.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    user = db.query(Profile).filter(Profile.phone == norm_phone).first()
+    if not user or user.is_guest:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this phone number. Sign in with OTP first.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated by an administrator.",
+        )
+    if user.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrators must sign in through the Administrator Login portal.",
+        )
+    if not user.pin_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="4-digit PIN is not set yet. Please login with OTP first.",
+        )
+    if user.pin_locked_until and user.pin_locked_until > datetime.utcnow():
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="PIN locked after 5 wrong attempts. Please reset using Phone OTP.",
+        )
+
+    if not verify_password(payload.pin, user.pin_hash):
+        user.pin_failed_attempts = (user.pin_failed_attempts or 0) + 1
+        if user.pin_failed_attempts >= 5:
+            user.pin_locked_until = datetime.utcnow() + timedelta(days=3650)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail="PIN locked after 5 wrong attempts. Please verify Phone OTP to unlock.",
+            )
+        db.commit()
+        remaining = 5 - user.pin_failed_attempts
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Incorrect 4-digit PIN. {remaining} attempts left.",
+        )
+
+    user.pin_failed_attempts = 0
+    user.pin_locked_until = None
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(user.id, user.email, user.role)
+    return AuthResponse(access_token=token, user=ProfileOut.model_validate(user))
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)

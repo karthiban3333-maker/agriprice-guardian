@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.database import Base, engine, SessionLocal
+from app.services.firebase_bridge import get_firebase_status
 from app.services.seed_data import seed_database
 from app.routes import (
     auth,
@@ -20,11 +21,48 @@ from app.routes import (
     advisor,
     weather,
     group_sell,
+    dealer,
+    stock,
 )
+
+
+def _ensure_local_sqlite_schema() -> None:
+    """Safely upgrade older local SQLite dev tables without wiping user data."""
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(profiles)").fetchall()}
+        if cols:
+            if "is_guest" not in cols:
+                conn.exec_driver_sql("ALTER TABLE profiles ADD COLUMN is_guest BOOLEAN NOT NULL DEFAULT 0")
+            if "pin_hash" not in cols:
+                conn.exec_driver_sql("ALTER TABLE profiles ADD COLUMN pin_hash VARCHAR(255)")
+            if "pin_failed_attempts" not in cols:
+                conn.exec_driver_sql("ALTER TABLE profiles ADD COLUMN pin_failed_attempts INTEGER NOT NULL DEFAULT 0")
+            if "pin_locked_until" not in cols:
+                conn.exec_driver_sql("ALTER TABLE profiles ADD COLUMN pin_locked_until DATETIME")
+
+        bid_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(buy_bids)").fetchall()}
+        if bid_cols and "grade" not in bid_cols:
+            conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'ANY'")
+
+        stock_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(farmer_stocks)").fetchall()}
+        if stock_cols and "grade" not in stock_cols:
+            conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'B'")
+
+        int_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(interests)").fetchall()}
+        if int_cols:
+            if "token_no" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN token_no INTEGER")
+            if "slot_date" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN slot_date DATE")
+            if "slot_label" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN slot_label VARCHAR(50)")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _ensure_local_sqlite_schema()
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -67,6 +105,8 @@ app.include_router(admin.router)
 app.include_router(advisor.router)
 app.include_router(weather.router)
 app.include_router(group_sell.router)
+app.include_router(dealer.router)
+app.include_router(stock.router)
 
 
 @app.get("/api/health", tags=["Health"])
@@ -78,4 +118,5 @@ def health_check():
         "database_mode": "postgresql" if "postgres" in settings.DATABASE_URL else "sqlite_local_demo",
         "govt_api_configured": bool(settings.DATA_GOV_IN_API_KEY),
         "fcm_configured": bool(settings.FCM_SERVER_KEY),
+        "firebase": get_firebase_status(),
     }

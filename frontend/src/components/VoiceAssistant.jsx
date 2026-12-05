@@ -14,7 +14,9 @@ export default function VoiceAssistant() {
   const synthesisSupported = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const [open, setOpen] = useState(false);
-  const [voiceLang, setVoiceLang] = useState(user?.preferred_language === "ta" ? "ta-IN" : "en-IN");
+  const [voiceLang, setVoiceLang] = useState(
+    (user?.preferred_language || localStorage.getItem("apg_lang") || "ta") === "en" ? "en-IN" : "ta-IN"
+  );
   const [listening, setListening] = useState(false);
   const [queryText, setQueryText] = useState("");
   const [reply, setReply] = useState(null);
@@ -91,12 +93,12 @@ export default function VoiceAssistant() {
 
   return (
     <>
-      {/* Floating Assistant Trigger Button (>=44px touch target) */}
+      {/* Floating Assistant Trigger Button positioned cleanly above the 4 bottom tabs */}
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-label={speechSupported ? "Open Tamil & English Voice Assistant" : "Open Market Query Assistant"}
-        className="fixed bottom-20 md:bottom-6 right-4 z-40 min-w-[52px] min-h-[52px] px-4 rounded-full bg-[#174D35] text-white shadow-lg border-2 border-[#E7A83E] hover:bg-[#238653] flex items-center gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-[#E7A83E]"
+        className="fixed bottom-24 right-4 z-40 min-w-[56px] min-h-[56px] px-4 rounded-full bg-[#174D35] text-white shadow-lg border-2 border-[#E7A83E] hover:bg-[#238653] flex items-center gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-[#E7A83E]"
       >
         {speechSupported ? <Mic className="w-5 h-5 text-[#E7A83E]" /> : <MessageSquare className="w-5 h-5 text-[#E7A83E]" />}
         <span className="hidden sm:inline text-xs font-bold">

@@ -5,7 +5,7 @@ from sqlalchemy import asc
 
 from app.core.security import get_current_user
 from app.database import get_db
-from app.models.models import Crop, Mandi, MarketPrice, Profile
+from app.models.models import BuyBid, Crop, DealerProfile, Mandi, MarketPrice, Profile
 from app.schemas.schemas import AnomalyAnalyzeRequest
 from ml.anomaly_detection import analyze_market_glut
 
@@ -70,6 +70,29 @@ def _run_anomaly_scan(db: Session, crop_id: Optional[str] = None, mandi_id: Opti
     return results
 
 
+def _get_flagged_bids(db: Session):
+    flagged_rows = db.query(BuyBid).filter(BuyBid.is_flagged.is_(True)).all()
+    flagged_bids = []
+    for bid in flagged_rows:
+        crop = db.query(Crop).filter(Crop.id == bid.crop_id).first()
+        dealer = db.query(DealerProfile).filter(DealerProfile.id == bid.dealer_id).first()
+        mandi = db.query(Mandi).filter(Mandi.id == dealer.mandi_id).first() if dealer else None
+        flagged_bids.append(
+            {
+                "bid_id": bid.id,
+                "crop_id": bid.crop_id,
+                "crop_name": crop.name if crop else "Crop",
+                "mandi_name": mandi.name if mandi else "Mandi",
+                "business_name": dealer.business_name if dealer else "Dealer",
+                "price_per_quintal": bid.price_per_quintal,
+                "flag_reason": bid.flag_reason or "Flagged by administrator",
+                "is_demo": bid.is_demo,
+                "created_at": bid.created_at.isoformat(),
+            }
+        )
+    return flagged_bids
+
+
 @router.get("")
 def get_anomalies(
     crop_id: Optional[str] = Query(None),
@@ -80,9 +103,13 @@ def get_anomalies(
     items = _run_anomaly_scan(db, crop_id=crop_id, mandi_id=mandi_id)
     if warnings_only:
         items = [x for x in items if x["is_oversupply_warning"]]
+    flagged_bids = _get_flagged_bids(db)
+
     return {
         "total_analyzed": len(items),
         "oversupply_warnings_count": sum(1 for x in items if x["is_oversupply_warning"]),
+        "flagged_bids_count": len(flagged_bids),
+        "flagged_bids": flagged_bids,
         "anomalies": items,
     }
 
@@ -94,8 +121,30 @@ def analyze_anomalies(
     db: Session = Depends(get_db),
 ):
     items = _run_anomaly_scan(db, crop_id=payload.crop_id, mandi_id=payload.mandi_id)
+    flagged_rows = db.query(BuyBid).filter(BuyBid.is_flagged.is_(True)).all()
+    flagged_bids = []
+    for bid in flagged_rows:
+        crop = db.query(Crop).filter(Crop.id == bid.crop_id).first()
+        dealer = db.query(DealerProfile).filter(DealerProfile.id == bid.dealer_id).first()
+        mandi = db.query(Mandi).filter(Mandi.id == dealer.mandi_id).first() if dealer else None
+        flagged_bids.append(
+            {
+                "bid_id": bid.id,
+                "crop_id": bid.crop_id,
+                "crop_name": crop.name if crop else "Crop",
+                "mandi_name": mandi.name if mandi else "Mandi",
+                "business_name": dealer.business_name if dealer else "Dealer",
+                "price_per_quintal": bid.price_per_quintal,
+                "flag_reason": bid.flag_reason or "Flagged by administrator",
+                "is_demo": bid.is_demo,
+                "created_at": bid.created_at.isoformat(),
+            }
+        )
+
     return {
         "total_analyzed": len(items),
         "oversupply_warnings_count": sum(1 for x in items if x["is_oversupply_warning"]),
+        "flagged_bids_count": len(flagged_bids),
+        "flagged_bids": flagged_bids,
         "anomalies": items,
     }

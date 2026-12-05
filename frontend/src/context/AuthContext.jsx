@@ -34,28 +34,65 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
+  const _saveSession = (data) => {
+    localStorage.setItem("apg_token", data.access_token);
+    localStorage.setItem("apg_user", JSON.stringify(data.user));
+    setUser(data.user);
+    return data.user;
+  };
+
   const loginFarmer = async (email, password) => {
     const res = await api.post("/api/auth/login", { email, password });
-    localStorage.setItem("apg_token", res.data.access_token);
-    localStorage.setItem("apg_user", JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res.data.user;
+    return _saveSession(res.data);
   };
 
   const loginAdmin = async (email, password) => {
     const res = await api.post("/api/auth/admin/login", { email, password });
-    localStorage.setItem("apg_token", res.data.access_token);
-    localStorage.setItem("apg_user", JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res.data.user;
+    return _saveSession(res.data);
   };
 
   const registerFarmer = async (payload) => {
     const res = await api.post("/api/auth/register", payload);
-    localStorage.setItem("apg_token", res.data.access_token);
-    localStorage.setItem("apg_user", JSON.stringify(res.data.user));
-    setUser(res.data.user);
-    return res.data.user;
+    return _saveSession(res.data);
+  };
+
+  const startGuestSession = async (payload) => {
+    const res = await api.post("/api/auth/guest", payload);
+    return _saveSession(res.data);
+  };
+
+  const sendOtp = async (phone, purpose = "login") => {
+    const res = await api.post("/api/auth/otp/send", { phone, purpose });
+    return res.data;
+  };
+
+  const verifyOtp = async (payload) => {
+    const res = await api.post("/api/auth/otp/verify", payload);
+    return _saveSession(res.data);
+  };
+
+  const setPin = async (pin) => {
+    const res = await api.post("/api/auth/pin/set", { pin });
+    localStorage.setItem("apg_user", JSON.stringify(res.data));
+    setUser(res.data);
+    return res.data;
+  };
+
+  const loginWithPin = async (phone, pin) => {
+    const res = await api.post("/api/auth/pin/login", { phone, pin });
+    return _saveSession(res.data);
+  };
+
+  const registerDealer = async (payload) => {
+    const res = await api.post("/api/dealer/register", payload);
+    return _saveSession(res.data);
+  };
+
+  const refreshMe = async () => {
+    const res = await api.get("/api/auth/me");
+    localStorage.setItem("apg_user", JSON.stringify(res.data));
+    setUser(res.data);
+    return res.data;
   };
 
   const updateProfile = async (payload) => {
@@ -79,6 +116,13 @@ export function AuthProvider({ children }) {
         loginFarmer,
         loginAdmin,
         registerFarmer,
+        startGuestSession,
+        sendOtp,
+        verifyOtp,
+        setPin,
+        loginWithPin,
+        registerDealer,
+        refreshMe,
         updateProfile,
         logout,
       }}

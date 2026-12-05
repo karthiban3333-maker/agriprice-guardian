@@ -5,11 +5,11 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { getT } from "../../utils/i18n";
 import { formatINR, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function ProfitCalculatorPage() {
   const { user } = useAuth();
-  const { showToast } = useToast();
+  useToast();
   const t = getT(user?.preferred_language);
 
   const [crops, setCrops] = useState([]);
@@ -55,7 +55,7 @@ export default function ProfitCalculatorPage() {
       });
       setResult(res.data);
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      setError(getErrorMessage(err));
     } finally {
       setCalculating(false);
     }
@@ -67,8 +67,8 @@ export default function ProfitCalculatorPage() {
     }
   }, [cropId, mandiId]);
 
-  if (loading) return <LoadingState />;
-  if (error) return <ErrorState message={error} />;
+  if (loading) return <SkeletonDashboard />;
+  if (error && !result) return <ErrorState message={error} onRetry={handleCalculate} />;
 
   const primary = result?.primary_calculation;
 

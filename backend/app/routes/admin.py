@@ -17,6 +17,8 @@ from app.models.models import (
     Notification,
     DataImport,
     ReferencePrice,
+    DealerProfile,
+    BuyBid,
 )
 from app.schemas.schemas import (
     ProfileOut,
@@ -33,11 +35,15 @@ from app.schemas.schemas import (
     MarketPriceOut,
     ReferencePriceCreate,
     ReferencePriceOut,
+    DealerProfileOut,
+    DealerStatusUpdateRequest,
+    BuyBidOut,
+    BidFlagRequest,
 )
 from app.services.alert_engine import evaluate_alerts_for_price
 from app.services.csv_importer import import_prices_from_csv
 from app.services.govt_api import sync_agmarknet_prices
-from app.routes.anomalies import _run_anomaly_scan
+from app.routes.anomalies import _run_anomaly_scan, _get_flagged_bids
 from app.routes.prices import _to_price_out
 
 router = APIRouter(prefix="/api/admin", tags=["Administrator"])
@@ -447,9 +453,12 @@ def admin_anomalies(
     db: Session = Depends(get_db),
 ):
     items = _run_anomaly_scan(db)
+    flagged_bids = _get_flagged_bids(db)
     return {
         "total_analyzed": len(items),
         "oversupply_warnings_count": sum(1 for x in items if x["is_oversupply_warning"]),
+        "flagged_bids_count": len(flagged_bids),
+        "flagged_bids": flagged_bids,
         "anomalies": items,
     }
 
@@ -558,3 +567,148 @@ def admin_delete_reference_price(
     db.delete(rp)
     db.commit()
     return None
+
+
+@router.get("/dealers", response_model=List[DealerProfileOut])
+def admin_list_dealers(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    q = db.query(DealerProfile)
+    if status_filter:
+        q = q.filter(DealerProfile.status == status_filter)
+    rows = q.order_by(desc(DealerProfile.created_at)).all()
+    out = []
+    for dp in rows:
+        mandi = db.query(Mandi).filter(Mandi.id == dp.mandi_id).first()
+        owner = db.query(Profile).filter(Profile.id == dp.user_id).first()
+        out.append(
+            DealerProfileOut(
+                id=dp.id,
+                user_id=dp.user_id,
+                mandi_id=dp.mandi_id,
+                mandi_name=mandi.name if mandi else None,
+                mandi_district=mandi.district if mandi else None,
+                business_name=dp.business_name,
+                licence_no=dp.licence_no,
+                status=dp.status,
+                is_demo=dp.is_demo,
+                owner_name=owner.full_name if owner else None,
+                owner_phone=owner.phone if owner else None,
+                created_at=dp.created_at,
+            )
+        )
+    return out
+
+
+@router.patch("/dealers/{id}/status", response_model=DealerProfileOut)
+def admin_update_dealer_status(
+    id: str,
+    payload: DealerStatusUpdateRequest,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    dp = db.query(DealerProfile).filter(DealerProfile.id == id).first()
+    if not dp:
+        raise HTTPException(status_code=404, detail="Dealer profile not found.")
+    dp.status = payload.status
+    db.add(
+        Notification(
+            user_id=dp.user_id,
+            title=f"Dealer account {payload.status}",
+            message=f"Your Mandi Dealer application for {dp.business_name} has been {payload.status} by Administrator.",
+            status="unread",
+        )
+    )
+    db.commit()
+    db.refresh(dp)
+    mandi = db.query(Mandi).filter(Mandi.id == dp.mandi_id).first()
+    owner = db.query(Profile).filter(Profile.id == dp.user_id).first()
+    return DealerProfileOut(
+        id=dp.id,
+        user_id=dp.user_id,
+        mandi_id=dp.mandi_id,
+        mandi_name=mandi.name if mandi else None,
+        mandi_district=mandi.district if mandi else None,
+        business_name=dp.business_name,
+        licence_no=dp.licence_no,
+        status=dp.status,
+        is_demo=dp.is_demo,
+        owner_name=owner.full_name if owner else None,
+        owner_phone=owner.phone if owner else None,
+        created_at=dp.created_at,
+    )
+
+
+@router.get("/bids", response_model=List[BuyBidOut])
+def admin_list_bids(
+    flagged_only: bool = Query(False),
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    q = db.query(BuyBid)
+    if flagged_only:
+        q = q.filter(BuyBid.is_flagged.is_(True))
+    rows = q.order_by(desc(BuyBid.created_at)).limit(100).all()
+    out = []
+    for bid in rows:
+        crop = db.query(Crop).filter(Crop.id == bid.crop_id).first()
+        out.append(
+            BuyBidOut(
+                id=bid.id,
+                dealer_id=bid.dealer_id,
+                crop_id=bid.crop_id,
+                crop_name=crop.name if crop else None,
+                crop_name_ta=crop.name_ta if crop else None,
+                variety=crop.variety if crop else None,
+                price_per_quintal=bid.price_per_quintal,
+                price_per_kg=round(bid.price_per_quintal / 100.0, 2),
+                min_qty_kg=bid.min_qty_kg,
+                max_qty_kg=bid.max_qty_kg,
+                valid_until=bid.valid_until,
+                is_active=bid.is_active,
+                is_demo=bid.is_demo,
+                is_flagged=bid.is_flagged,
+                flag_reason=bid.flag_reason,
+                created_at=bid.created_at,
+            )
+        )
+    return out
+
+
+@router.patch("/bids/{id}/flag", response_model=BuyBidOut)
+def admin_flag_bid(
+    id: str,
+    payload: BidFlagRequest,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    bid = db.query(BuyBid).filter(BuyBid.id == id).first()
+    if not bid:
+        raise HTTPException(status_code=404, detail="Buy bid not found.")
+    bid.is_flagged = payload.is_flagged
+    bid.flag_reason = payload.flag_reason.strip() if payload.flag_reason else ("Flagged by Administrator" if payload.is_flagged else None)
+    if payload.is_flagged:
+        bid.is_active = False
+    db.commit()
+    db.refresh(bid)
+    crop = db.query(Crop).filter(Crop.id == bid.crop_id).first()
+    return BuyBidOut(
+        id=bid.id,
+        dealer_id=bid.dealer_id,
+        crop_id=bid.crop_id,
+        crop_name=crop.name if crop else None,
+        crop_name_ta=crop.name_ta if crop else None,
+        variety=crop.variety if crop else None,
+        price_per_quintal=bid.price_per_quintal,
+        price_per_kg=round(bid.price_per_quintal / 100.0, 2),
+        min_qty_kg=bid.min_qty_kg,
+        max_qty_kg=bid.max_qty_kg,
+        valid_until=bid.valid_until,
+        is_active=bid.is_active,
+        is_demo=bid.is_demo,
+        is_flagged=bid.is_flagged,
+        flag_reason=bid.flag_reason,
+        created_at=bid.created_at,
+    )

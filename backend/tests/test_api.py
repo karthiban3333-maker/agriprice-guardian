@@ -339,6 +339,283 @@ class AgriPriceGuardianTests(unittest.TestCase):
         r_del = self.client.delete(f"/api/group-sell/{first_pool['id']}", headers=self.farmer2_headers)
         self.assertEqual(r_del.status_code, 403)
 
+    def test_11_guest_mode_and_phone_otp_pin_security(self):
+        from app.core.config import settings
+
+        # 1. Guest session creation
+        r_g = self.client.post(
+            "/api/auth/guest",
+            json={"district": "Coimbatore", "preferred_language": "ta"},
+        )
+        self.assertEqual(r_g.status_code, 201, r_g.text)
+        guest_data = r_g.json()
+        guest_id = guest_data["user"]["id"]
+        self.assertTrue(guest_data["user"]["is_guest"])
+        self.assertIsNone(guest_data["user"]["email"])
+        self.assertIsNone(guest_data["user"]["phone"])
+        g_headers = {"Authorization": f"Bearer {guest_data['access_token']}"}
+
+        # Guest can use read/calc/advisor/overview endpoints without signup
+        ov_g = self.client.get("/api/farmer/overview", headers=g_headers)
+        self.assertEqual(ov_g.status_code, 200)
+        self.assertGreater(len(ov_g.json()["latest_crop_prices"]), 0)
+        self.assertIn("advice_text_ta", ov_g.json()["latest_crop_prices"][0])
+
+        crops = self.client.get("/api/crops").json()
+        cid = crops[0]["id"]
+        self.assertEqual(self.client.get("/api/prices/latest", params={"crop_id": cid}).status_code, 200)
+        self.assertEqual(self.client.get("/api/mandis/nearby", params={"crop_id": cid}).status_code, 200)
+        self.assertEqual(
+            self.client.post("/api/advisor/recommend", json={"crop_id": cid, "quantity_quintals": 10}, headers=g_headers).status_code,
+            200,
+        )
+
+        # Guest is blocked (403) when trying to persist alerts, crops, or stock
+        self.assertEqual(
+            self.client.post(
+                "/api/alerts",
+                json={"crop_id": cid, "target_price": 2500, "condition": "rises_above"},
+                headers=g_headers,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/farmer/crops",
+                json={"crop_id": cid, "expected_quantity": 10},
+                headers=g_headers,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/stock",
+                json={"crop_id": cid, "quantity_kg": 400},
+                headers=g_headers,
+            ).status_code,
+            403,
+        )
+
+        # 2. Phone OTP send, attempt cap, and guest-to-verified upgrade in-place
+        orig_demo = settings.DEMO_OTP
+        settings.DEMO_OTP = "246810"
+        try:
+            test_phone = "9876501122"
+            r_send = self.client.post("/api/auth/otp/send", json={"phone": test_phone, "purpose": "upgrade_guest"})
+            self.assertEqual(r_send.status_code, 200)
+
+            # 5 wrong attempts exhaust OTP
+            for _ in range(5):
+                r_bad = self.client.post(
+                    "/api/auth/otp/verify",
+                    json={"phone": test_phone, "otp": "000000"},
+                    headers=g_headers,
+                )
+                self.assertEqual(r_bad.status_code, 400)
+            r_cap = self.client.post(
+                "/api/auth/otp/verify",
+                json={"phone": test_phone, "otp": "246810"},
+                headers=g_headers,
+            )
+            self.assertEqual(r_cap.status_code, 429)
+
+            # Re-send and verify with valid DEMO_OTP -> upgrades SAME guest row
+            self.assertEqual(
+                self.client.post("/api/auth/otp/send", json={"phone": test_phone, "purpose": "upgrade_guest"}).status_code,
+                200,
+            )
+            r_up = self.client.post(
+                "/api/auth/otp/verify",
+                json={"phone": test_phone, "otp": "246810", "full_name": "Murugan Upgraded"},
+                headers=g_headers,
+            )
+            self.assertEqual(r_up.status_code, 200, r_up.text)
+            up_user = r_up.json()["user"]
+            self.assertEqual(up_user["id"], guest_id)
+            self.assertFalse(up_user["is_guest"])
+            self.assertEqual(up_user["phone"], "+919876501122")
+            u_headers = {"Authorization": f"Bearer {r_up.json()['access_token']}"}
+
+            # 3. 4-digit PIN set, 5-failure lock, and OTP unlock
+            self.assertEqual(self.client.post("/api/auth/pin/set", json={"pin": "4321"}, headers=u_headers).status_code, 200)
+            self.assertEqual(
+                self.client.post("/api/auth/pin/login", json={"phone": test_phone, "pin": "4321"}).status_code,
+                200,
+            )
+            for idx in range(5):
+                r_wrong = self.client.post("/api/auth/pin/login", json={"phone": test_phone, "pin": "9999"})
+                self.assertEqual(r_wrong.status_code, 423 if idx == 4 else 401)
+            self.assertEqual(
+                self.client.post("/api/auth/pin/login", json={"phone": test_phone, "pin": "4321"}).status_code,
+                423,
+            )
+
+            # OTP reset unlocks PIN
+            self.client.post("/api/auth/otp/send", json={"phone": test_phone, "purpose": "pin_reset"})
+            self.assertEqual(
+                self.client.post("/api/auth/otp/verify", json={"phone": test_phone, "otp": "246810"}).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.post("/api/auth/pin/login", json={"phone": test_phone, "pin": "4321"}).status_code,
+                200,
+            )
+        finally:
+            settings.DEMO_OTP = orig_demo
+
+    def test_12_dealer_marketplace_matching_and_privacy(self):
+        from app.core.config import settings
+
+        crops = self.client.get("/api/crops").json()
+        tomato = next(c for c in crops if c["name"].lower() == "tomato")
+        mandis = self.client.get("/api/mandis").json()
+        mandi = mandis[0]
+
+        orig_demo = settings.DEMO_OTP
+        settings.DEMO_OTP = "135790"
+        try:
+            dealer_phone = "9876502233"
+            self.client.post("/api/auth/otp/send", json={"phone": dealer_phone, "purpose": "dealer_register"})
+            r_reg = self.client.post(
+                "/api/dealer/register",
+                json={
+                    "phone": dealer_phone,
+                    "otp": "135790",
+                    "full_name": "Kavin Traders",
+                    "business_name": "Kavin Agro Mandi",
+                    "mandi_id": mandi["id"],
+                    "licence_no": "TN-TEST-99",
+                    "pin": "5678",
+                },
+            )
+            self.assertEqual(r_reg.status_code, 201, r_reg.text)
+            d_headers = {"Authorization": f"Bearer {r_reg.json()['access_token']}"}
+        finally:
+            settings.DEMO_OTP = orig_demo
+
+        # Pending dealer cannot post bids yet
+        r_pending_bid = self.client.post(
+            "/api/dealer/bids",
+            json={"crop_id": tomato["id"], "price_per_quintal": 3200, "min_qty_kg": 100, "max_qty_kg": 3000},
+            headers=d_headers,
+        )
+        self.assertEqual(r_pending_bid.status_code, 403)
+
+        # Admin approves dealer
+        dealers = self.client.get("/api/admin/dealers", headers=self.admin_headers).json()
+        kavin = next(d for d in dealers if d["business_name"] == "Kavin Agro Mandi")
+        r_app = self.client.patch(
+            f"/api/admin/dealers/{kavin['id']}/status",
+            json={"status": "approved"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(r_app.status_code, 200)
+        self.assertEqual(r_app.json()["status"], "approved")
+
+        # Tamil alias custom-crop deduplication ("தக்காளி" -> existing Tomato)
+        r_alias = self.client.post(
+            "/api/crops/custom",
+            json={"name": "தக்காளி", "variety": "Local"},
+            headers=d_headers,
+        )
+        self.assertEqual(r_alias.status_code, 201)
+        self.assertEqual(r_alias.json()["id"], tomato["id"])
+
+        # Approved dealer posts BuyBid
+        r_bid = self.client.post(
+            "/api/dealer/bids",
+            json={"crop_id": tomato["id"], "price_per_quintal": 3250, "min_qty_kg": 100, "max_qty_kg": 5000},
+            headers=d_headers,
+        )
+        self.assertEqual(r_bid.status_code, 201, r_bid.text)
+        bid_id = r_bid.json()["id"]
+
+        # Farmer creates stock & searches best buyers ranked by Net Return
+        r_st = self.client.post(
+            "/api/stock",
+            json={"crop_id": tomato["id"], "quantity_kg": 500, "expected_price_per_quintal": 2900},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_st.status_code, 201, r_st.text)
+        stock_id = r_st.json()["id"]
+
+        r_match = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers)
+        self.assertEqual(r_match.status_code, 200, r_match.text)
+        buyers = r_match.json()["buyers"]
+        self.assertGreaterEqual(len(buyers), 1)
+        nets = [b["estimated_net_return"] for b in buyers]
+        self.assertEqual(nets, sorted(nets, reverse=True))
+        for b in buyers:
+            self.assertIsNone(b["dealer_phone"])  # Hidden until accepted
+
+        # Dealer searches farmer stock using Tamil crop alias; phone is hidden
+        r_ss = self.client.get("/api/dealer/stock-search", params={"crop": "தக்காளி"}, headers=d_headers)
+        self.assertEqual(r_ss.status_code, 200)
+        for st in r_ss.json()["stocks"]:
+            self.assertNotIn("phone", st)
+
+        # Farmer expresses interest -> pending -> Dealer accepts -> phone unlocked!
+        r_int = self.client.post(
+            "/api/farmer/interests",
+            json={"farmer_stock_id": stock_id, "bid_id": bid_id},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_int.status_code, 201)
+        interest_id = r_int.json()["id"]
+        self.assertIsNone(r_int.json()["counterparty_phone"])
+
+        r_acc = self.client.patch(
+            f"/api/dealer/interests/{interest_id}",
+            json={"status": "accepted"},
+            headers=d_headers,
+        )
+        self.assertEqual(r_acc.status_code, 200)
+        acc_json = r_acc.json()
+        self.assertIsNotNone(acc_json["counterparty_phone"])
+        self.assertEqual(acc_json["token_no"], 1)
+        self.assertEqual(acc_json["slot_label"], "6-8 AM")
+        self.assertEqual(acc_json["pickup_place"], mandi["name"])
+
+        from app.services.sms_provider import ConsoleSMSProvider
+        farmer_me = self.client.get("/api/auth/me", headers=self.farmer_headers).json()
+        sms_msg = ConsoleSMSProvider.last_messages.get(farmer_me["phone"], "")
+        self.assertIn("ஏற்கப்பட்டது!", sms_msg)
+        self.assertIn("டோக்கன் 1", sms_msg)
+
+        # Grade filtering: grade-A-only bid matches grade A stock, not grade B stock
+        r_grade_bid = self.client.post(
+            "/api/dealer/bids",
+            json={"crop_id": tomato["id"], "price_per_quintal": 3600, "min_qty_kg": 100, "max_qty_kg": 5000, "grade": "A"},
+            headers=d_headers,
+        )
+        self.assertEqual(r_grade_bid.status_code, 201)
+        grade_bid_id = r_grade_bid.json()["id"]
+        r_b_match = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers).json()
+        self.assertFalse(any(b["bid_id"] == grade_bid_id for b in r_b_match["buyers"]))
+        r_st_a = self.client.post(
+            "/api/stock",
+            json={"crop_id": tomato["id"], "quantity_kg": 500, "grade": "A"},
+            headers=self.farmer_headers,
+        ).json()
+        r_a_match = self.client.get("/api/matching/best-buyers", params={"stock_id": r_st_a["id"]}, headers=self.farmer_headers).json()
+        self.assertTrue(any(b["bid_id"] == grade_bid_id for b in r_a_match["buyers"]))
+
+        r_match2 = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers).json()
+        matched_bid = next(b for b in r_match2["buyers"] if b["bid_id"] == bid_id)
+        self.assertEqual(matched_bid["dealer_phone"], "+919876502233")
+
+        # Admin flags bid -> excluded from best-buyers and visible in admin anomalies
+        r_flag = self.client.patch(
+            f"/api/admin/bids/{bid_id}/flag",
+            json={"is_flagged": True, "flag_reason": "Suspicious test quote"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(r_flag.status_code, 200)
+        anom = self.client.get("/api/admin/anomalies", headers=self.admin_headers).json()
+        self.assertGreaterEqual(anom["flagged_bids_count"], 1)
+        r_match3 = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers).json()
+        self.assertFalse(any(b["bid_id"] == bid_id for b in r_match3["buyers"]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

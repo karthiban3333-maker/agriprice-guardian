@@ -25,20 +25,56 @@ class LoginRequest(BaseModel):
 
 class ProfileOut(BaseModel):
     id: str
-    email: str
+    email: Optional[str] = None
     full_name: str
-    phone: Optional[str]
+    phone: Optional[str] = None
     role: str
     district: str
-    village: Optional[str]
+    village: Optional[str] = None
     preferred_language: str
-    latitude: Optional[float]
-    longitude: Optional[float]
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     is_active: bool
+    is_guest: bool = False
+    has_pin: bool = False
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class GuestAuthRequest(BaseModel):
+    full_name: Optional[str] = Field("Guest Farmer", max_length=150)
+    district: str = Field("Coimbatore", max_length=100)
+    village: Optional[str] = Field(None, max_length=150)
+    preferred_language: Literal["en", "ta"] = "ta"
+    latitude: Optional[float] = 11.0168
+    longitude: Optional[float] = 76.9558
+
+
+class OtpSendRequest(BaseModel):
+    phone: str = Field(..., min_length=10, max_length=30)
+    purpose: Literal["login", "upgrade_guest", "dealer_register", "pin_reset"] = "login"
+
+
+class OtpVerifyRequest(BaseModel):
+    phone: str = Field(..., min_length=10, max_length=30)
+    otp: str = Field(..., min_length=4, max_length=8)
+    full_name: Optional[str] = Field(None, max_length=150)
+    district: Optional[str] = Field(None, max_length=100)
+    village: Optional[str] = Field(None, max_length=150)
+    preferred_language: Optional[Literal["en", "ta"]] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
+class PinSetRequest(BaseModel):
+    pin: str = Field(..., pattern=r"^\d{4}$")
+
+
+class PinLoginRequest(BaseModel):
+    phone: str = Field(..., min_length=10, max_length=30)
+    pin: str = Field(..., pattern=r"^\d{4}$")
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -368,3 +404,154 @@ class GroupSellCreate(BaseModel):
 
 class GroupSellJoin(BaseModel):
     quantity_quintals: float = Field(..., gt=0, le=5000)
+
+
+# ============================================================================
+# MANDI DEALER MARKETPLACE & FARMER STOCK MATCHING SCHEMAS
+# ============================================================================
+class DealerRegisterRequest(BaseModel):
+    phone: str = Field(..., min_length=10, max_length=30)
+    otp: str = Field(..., min_length=4, max_length=8)
+    full_name: str = Field(..., min_length=2, max_length=150)
+    business_name: str = Field(..., min_length=2, max_length=180)
+    mandi_id: str
+    licence_no: Optional[str] = Field(None, max_length=100)
+    district: Optional[str] = Field(None, max_length=100)
+    preferred_language: Literal["en", "ta"] = "ta"
+    pin: Optional[str] = Field(None, pattern=r"^\d{4}$")
+
+
+class DealerProfileOut(BaseModel):
+    id: str
+    user_id: str
+    mandi_id: str
+    mandi_name: Optional[str] = None
+    mandi_district: Optional[str] = None
+    business_name: str
+    licence_no: Optional[str] = None
+    status: str
+    is_demo: bool = False
+    owner_name: Optional[str] = None
+    owner_phone: Optional[str] = None
+    created_at: datetime
+
+
+class DealerStatusUpdateRequest(BaseModel):
+    status: Literal["pending", "approved", "rejected"]
+
+
+class BuyBidCreate(BaseModel):
+    crop_id: str
+    price_per_quintal: float = Field(..., gt=0)
+    min_qty_kg: float = Field(50.0, gt=0)
+    max_qty_kg: float = Field(10000.0, gt=0)
+    grade: Literal["A", "B", "C", "ANY"] = "ANY"
+    valid_until: Optional[datetime] = None
+
+
+class BuyBidUpdate(BaseModel):
+    price_per_quintal: Optional[float] = Field(None, gt=0)
+    min_qty_kg: Optional[float] = Field(None, gt=0)
+    max_qty_kg: Optional[float] = Field(None, gt=0)
+    grade: Optional[Literal["A", "B", "C", "ANY"]] = None
+    valid_until: Optional[datetime] = None
+    is_active: Optional[bool] = None
+
+
+class BidFlagRequest(BaseModel):
+    is_flagged: bool = True
+    flag_reason: Optional[str] = Field(None, max_length=300)
+
+
+class BuyBidOut(BaseModel):
+    id: str
+    dealer_id: str
+    crop_id: str
+    crop_name: Optional[str] = None
+    crop_name_ta: Optional[str] = None
+    variety: Optional[str] = None
+    price_per_quintal: float
+    price_per_kg: float
+    min_qty_kg: float
+    max_qty_kg: float
+    grade: str = "ANY"
+    valid_until: datetime
+    is_active: bool
+    is_demo: bool = False
+    is_flagged: bool = False
+    flag_reason: Optional[str] = None
+    created_at: datetime
+
+
+class FarmerStockCreate(BaseModel):
+    crop_id: str
+    quantity_kg: float = Field(..., gt=0, le=500000)
+    grade: Literal["A", "B", "C"] = "B"
+    expected_price_per_quintal: Optional[float] = Field(None, gt=0)
+    ready_date: Optional[date] = None
+
+
+class FarmerStockUpdate(BaseModel):
+    quantity_kg: Optional[float] = Field(None, gt=0, le=500000)
+    grade: Optional[Literal["A", "B", "C"]] = None
+    expected_price_per_quintal: Optional[float] = Field(None, gt=0)
+    ready_date: Optional[date] = None
+    status: Optional[Literal["available", "matched", "sold", "withdrawn"]] = None
+
+
+class FarmerStockOut(BaseModel):
+    id: str
+    user_id: str
+    crop_id: str
+    crop_name: str
+    crop_name_ta: Optional[str] = None
+    variety: str
+    quantity_kg: float
+    quantity_quintals: float
+    grade: str = "B"
+    expected_price_per_quintal: Optional[float] = None
+    ready_date: date
+    status: str
+    created_at: datetime
+
+
+class InterestCreate(BaseModel):
+    farmer_stock_id: str
+    bid_id: Optional[str] = None
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class InterestStatusUpdate(BaseModel):
+    status: Literal["accepted", "declined"]
+
+
+class InterestOut(BaseModel):
+    id: str
+    farmer_stock_id: str
+    bid_id: Optional[str] = None
+    dealer_id: Optional[str] = None
+    initiator: str
+    status: str
+    note: Optional[str] = None
+    crop_name: str
+    crop_name_ta: Optional[str] = None
+    quantity_kg: float
+    price_per_quintal: Optional[float] = None
+    mandi_name: Optional[str] = None
+    dealer_business_name: Optional[str] = None
+    farmer_display_name: Optional[str] = None
+    farmer_district: Optional[str] = None
+    farmer_village: Optional[str] = None
+    counterparty_phone: Optional[str] = None
+    token_no: Optional[int] = None
+    slot_date: Optional[date] = None
+    slot_label: Optional[str] = None
+    pickup_place: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomCropCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    name_ta: Optional[str] = Field(None, max_length=100)
+    variety: str = Field("Local", max_length=100)

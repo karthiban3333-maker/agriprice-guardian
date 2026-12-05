@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from app.core.security import require_farmer
+from app.core.security import require_farmer_or_dealer
 from app.database import get_db
 from app.models.models import Notification, Profile
 from app.schemas.schemas import NotificationOut
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 
 @router.get("", response_model=List[NotificationOut])
 def list_my_notifications(
-    current_user: Profile = Depends(require_farmer),
+    current_user: Profile = Depends(require_farmer_or_dealer),
     db: Session = Depends(get_db),
 ):
     return (
@@ -28,7 +28,7 @@ def list_my_notifications(
 @router.patch("/{id}/read", response_model=NotificationOut)
 def mark_notification_read(
     id: str,
-    current_user: Profile = Depends(require_farmer),
+    current_user: Profile = Depends(require_farmer_or_dealer),
     db: Session = Depends(get_db),
 ):
     notif = (
@@ -47,7 +47,7 @@ def mark_notification_read(
 
 @router.patch("/read-all")
 def mark_all_notifications_read(
-    current_user: Profile = Depends(require_farmer),
+    current_user: Profile = Depends(require_farmer_or_dealer),
     db: Session = Depends(get_db),
 ):
     updated = (

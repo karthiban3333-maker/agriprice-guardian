@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import api from "../../services/api";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function PricePredictionPage() {
   const [crops, setCrops] = useState([]);
@@ -25,12 +25,19 @@ export default function PricePredictionPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([api.get("/api/crops"), api.get("/api/mandis")]).then(([cRes, mRes]) => {
-      setCrops(cRes.data);
-      setMandis(mRes.data);
-      if (cRes.data.length > 0) setCropId(cRes.data[0].id);
-      if (mRes.data.length > 0) setMandiId(mRes.data[0].id);
-    });
+    Promise.all([api.get("/api/crops"), api.get("/api/mandis")])
+      .then(([cRes, mRes]) => {
+        setCrops(cRes.data);
+        setMandis(mRes.data);
+        if (cRes.data.length > 0) setCropId(cRes.data[0].id);
+        else setLoading(false);
+        if (mRes.data.length > 0) setMandiId(mRes.data[0].id);
+        else setLoading(false);
+      })
+      .catch((err) => {
+        setError(getErrorMessage(err));
+        setLoading(false);
+      });
   }, []);
 
   const loadPrediction = async (persist = false) => {
@@ -139,7 +146,7 @@ export default function PricePredictionPage() {
       </Card>
 
       {loading ? (
-        <LoadingState message="Running time-series model..." />
+        <SkeletonDashboard />
       ) : error ? (
         <ErrorState message={error} onRetry={() => loadPrediction(false)} />
       ) : prediction && !prediction.can_forecast ? (

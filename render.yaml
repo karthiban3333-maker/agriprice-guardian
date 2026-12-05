@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: agriprice-guardian-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        value: agri-c33a1
+      - key: CORS_ORIGINS
+        value: https://agri-c33a1.web.app,https://agri-c33a1.firebaseapp.com,http://localhost:5173,http://127.0.0.1:5173
+      - key: SMS_PROVIDER
+        value: console

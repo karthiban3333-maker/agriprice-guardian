@@ -35,9 +35,19 @@ def verify_password(password: str, stored_hash: Optional[str]) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str, role: str, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(
+    user_id: str,
+    email: Optional[str],
+    role: str,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
     now = datetime.now(timezone.utc)
-    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    default_mins = (
+        settings.FARMER_TOKEN_EXPIRE_MINUTES
+        if role in ("farmer", "dealer")
+        else settings.ADMIN_TOKEN_EXPIRE_MINUTES
+    )
+    expire = now + (expires_delta or timedelta(minutes=default_mins))
     payload = {
         "sub": user_id,
         "email": email,
@@ -117,6 +127,33 @@ def require_farmer(current_user: Profile = Depends(get_current_user)) -> Profile
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Farmer access required.",
+        )
+    return current_user
+
+
+def require_registered_farmer(current_user: Profile = Depends(require_farmer)) -> Profile:
+    if getattr(current_user, "is_guest", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please save your account with your phone number to save alerts, crops, or stock.",
+        )
+    return current_user
+
+
+def require_dealer(current_user: Profile = Depends(get_current_user)) -> Profile:
+    if current_user.role != "dealer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Mandi dealer access required.",
+        )
+    return current_user
+
+
+def require_farmer_or_dealer(current_user: Profile = Depends(get_current_user)) -> Profile:
+    if current_user.role not in ("farmer", "dealer"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Farmer or dealer access required.",
         )
     return current_user
 

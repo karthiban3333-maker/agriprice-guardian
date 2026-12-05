@@ -34,9 +34,28 @@ export default function AdminAnomaliesPage() {
       <div>
         <h2 className="text-xl font-bold text-[#1D2B24]">Anomaly Monitoring</h2>
         <p className="text-xs text-slate-600 mt-0.5">
-          Z-score oversight across all regulated mandis ({data.oversupply_warnings_count} active oversupply warnings).
+          Z-score oversight across all regulated mandis ({data.oversupply_warnings_count} active oversupply warnings
+          {data.flagged_bids_count ? `, ${data.flagged_bids_count} flagged dealer bids` : ""}).
         </p>
       </div>
+
+      {data.flagged_bids?.length > 0 && (
+        <Card className="p-5 border-red-200 bg-red-50/30 space-y-3">
+          <h3 className="text-sm font-bold text-red-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" /> Flagged Dealer Buy Bids ({data.flagged_bids.length})
+          </h3>
+          <div className="divide-y divide-red-100 text-xs">
+            {data.flagged_bids.map((fb) => (
+              <div key={fb.bid_id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong>{fb.business_name}</strong> ({fb.mandi_name}) — {fb.crop_name} @ {formatINR(fb.price_per_quintal)}/qtl
+                </div>
+                <span className="text-red-700 font-semibold">{fb.flag_reason}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">

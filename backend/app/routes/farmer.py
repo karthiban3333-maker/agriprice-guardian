@@ -8,14 +8,114 @@ from app.models.models import (
     Profile,
     FarmerCrop,
     Crop,
+    CropShelfLife,
     Mandi,
     MarketPrice,
     PriceAlert,
     Notification,
 )
+from app.services.advisor import compute_horizon_net, evaluate_sell_or_hold_decision
 from app.services.geo import haversine_km, estimate_default_transport_cost
+from ml.predict import generate_price_forecast
 
 router = APIRouter(prefix="/api/farmer", tags=["Farmer Dashboard"])
+
+
+def _quick_crop_advice(db: Session, crop: Crop, best_market: dict, est_transport: float) -> dict:
+    """Compute a concise Sell-vs-Hold summary using existing forecast & advisor helpers."""
+    try:
+        shelf = db.query(CropShelfLife).filter(CropShelfLife.crop_id == crop.id).first()
+        shelf_days = max(1, min(int(shelf.shelf_life_days) if shelf else 5, 5))
+        spoilage_rate = float(shelf.spoilage_rate_per_day) if shelf else 0.03
+
+        hist_rows = (
+            db.query(MarketPrice)
+            .filter(
+                MarketPrice.crop_id == crop.id,
+                MarketPrice.mandi_id == best_market["mandi_id"],
+                MarketPrice.verification_status == "verified",
+            )
+            .order_by(asc(MarketPrice.price_date))
+            .all()
+        )
+        if len(hist_rows) < 5:
+            return {
+                "advice_action": "SELL_NOW",
+                "advice_hold_days": 0,
+                "advice_uplift_per_kg": 0,
+                "advice_text_ta": "இன்றே விற்கவும்",
+                "advice_text_en": "Best to sell today",
+            }
+
+        qty_qtl = 5.0
+        net0 = compute_horizon_net(
+            quantity=qty_qtl,
+            price_per_quintal=float(best_market["modal_price"]),
+            transport_per_quintal=est_transport,
+            other_per_quintal=25.0,
+            storage_cost_per_quintal_per_day=5.0,
+            spoilage_rate_per_day=spoilage_rate,
+            hold_days=0,
+        )
+        sell_now = {"hold_days": 0, **net0}
+        fc_res = generate_price_forecast(
+            historical_records=[
+                {
+                    "price_date": r.price_date.isoformat(),
+                    "modal_price": r.modal_price,
+                    "arrival_quantity": r.arrival_quantity,
+                }
+                for r in hist_rows[-30:]
+            ],
+            crop_id=crop.id,
+            mandi_id=best_market["mandi_id"],
+            horizon_days=shelf_days,
+        )
+        best_hold = None
+        if fc_res.get("can_forecast") and fc_res.get("forecasts"):
+            for idx, fc in enumerate(fc_res["forecasts"]):
+                h = idx + 1
+                neth = compute_horizon_net(
+                    quantity=qty_qtl,
+                    price_per_quintal=float(fc["predicted_price"]),
+                    transport_per_quintal=est_transport,
+                    other_per_quintal=25.0,
+                    storage_cost_per_quintal_per_day=5.0,
+                    spoilage_rate_per_day=spoilage_rate,
+                    hold_days=h,
+                )
+                cand = {"hold_days": h, **neth}
+                if best_hold is None or cand["total_net_return"] > best_hold["total_net_return"]:
+                    best_hold = cand
+
+        decision = evaluate_sell_or_hold_decision(sell_now, best_hold, qty_qtl)
+        if decision["verdict"] == "HOLD" and decision["hold_days"] > 0:
+            uplift_per_qtl = float(decision.get("uplift_vs_sell_now", 0.0)) / qty_qtl
+            uplift_kg = int(round(uplift_per_qtl / 100.0))
+            days = int(decision["hold_days"])
+            if uplift_kg >= 1:
+                return {
+                    "advice_action": "HOLD",
+                    "advice_hold_days": days,
+                    "advice_uplift_per_kg": uplift_kg,
+                    "advice_text_ta": f"{days} நாள் காத்திருங்கள்: +₹{uplift_kg}/கிலோ",
+                    "advice_text_en": f"Hold {days} days: +₹{uplift_kg}/kg",
+                }
+        return {
+            "advice_action": "SELL_NOW",
+            "advice_hold_days": 0,
+            "advice_uplift_per_kg": 0,
+            "advice_text_ta": "இன்றே விற்கவும்",
+            "advice_text_en": "Sell today",
+        }
+    except Exception:
+        return {
+            "advice_action": "SELL_NOW",
+            "advice_hold_days": 0,
+            "advice_uplift_per_kg": 0,
+            "advice_text_ta": "இன்றே விற்கவும்",
+            "advice_text_en": "Sell today",
+        }
 
 
 @router.get("/overview")
@@ -47,17 +147,25 @@ def get_farmer_overview(
 
     best_overall_market = None
 
-    for fc, crop in farmer_crops:
-        selected_crops_data.append(
-            {
-                "farmer_crop_id": fc.id,
-                "crop_id": crop.id,
-                "name": crop.name,
-                "name_ta": crop.name_ta,
-                "variety": crop.variety,
-                "expected_quantity": fc.expected_quantity,
-            }
-        )
+    # For guests / farmers with no saved crops yet, preview default active crops so Home shows prices immediately
+    if farmer_crops:
+        crop_pairs = [(fc.id, fc.expected_quantity, crop) for fc, crop in farmer_crops]
+    else:
+        default_crops = db.query(Crop).filter(Crop.is_active.is_(True)).order_by(Crop.name.asc()).limit(6).all()
+        crop_pairs = [(None, 5.0, crop) for crop in default_crops]
+
+    for fc_id, expected_qty, crop in crop_pairs:
+        if fc_id:
+            selected_crops_data.append(
+                {
+                    "farmer_crop_id": fc_id,
+                    "crop_id": crop.id,
+                    "name": crop.name,
+                    "name_ta": crop.name_ta,
+                    "variety": crop.variety,
+                    "expected_quantity": expected_qty,
+                }
+            )
 
         # Find best net-return market for this crop
         crop_markets = []
@@ -78,7 +186,7 @@ def get_farmer_overview(
             est_transport = estimate_default_transport_cost(dist)
             est_other = 25.0
             net_per_qtl = round(latest_mp.modal_price - est_transport - est_other, 2)
-            net_total = round(net_per_qtl * fc.expected_quantity, 2)
+            net_total = round(net_per_qtl * expected_qty, 2)
 
             crop_markets.append(
                 {
@@ -87,20 +195,25 @@ def get_farmer_overview(
                     "crop_name_ta": crop.name_ta,
                     "mandi_id": m.id,
                     "mandi_name": m.name,
+                    "mandi_name_ta": m.name_ta,
                     "district": m.district,
                     "distance_km": dist,
                     "modal_price": latest_mp.modal_price,
+                    "price_per_kg": round(float(latest_mp.modal_price) / 100.0, 2),
                     "price_date": latest_mp.price_date.isoformat(),
                     "source": latest_mp.source,
                     "net_per_quintal": net_per_qtl,
                     "estimated_net_return": net_total,
-                    "expected_quantity": fc.expected_quantity,
+                    "expected_quantity": expected_qty,
+                    "_est_transport": est_transport,
                 }
             )
 
         if crop_markets:
             crop_markets.sort(key=lambda x: x["estimated_net_return"], reverse=True)
-            best_for_crop = crop_markets[0]
+            best_for_crop = dict(crop_markets[0])
+            est_tr = best_for_crop.pop("_est_transport", 50.0)
+            best_for_crop.update(_quick_crop_advice(db, crop, best_for_crop, est_tr))
             latest_crop_prices.append(best_for_crop)
             opportunity_cards.append(
                 {

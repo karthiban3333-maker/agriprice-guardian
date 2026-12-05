@@ -7,6 +7,7 @@ import { useOffline } from "../../context/OfflineContext";
 import { getT } from "../../utils/i18n";
 import { getErrorMessage } from "../../utils/format";
 import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI";
+import SaveAccountModal from "../../components/SaveAccountModal";
 
 export default function MyCropsPage() {
   const { user } = useAuth();
@@ -20,6 +21,7 @@ export default function MyCropsPage() {
   const [qty, setQty] = useState(15);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showSaveModal, setShowSaveModal] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -42,6 +44,10 @@ export default function MyCropsPage() {
 
   const handleAdd = async (e) => {
     e.preventDefault();
+    if (user?.is_guest) {
+      setShowSaveModal(true);
+      return;
+    }
     try {
       await api.post("/api/farmer/crops", {
         crop_id: cropId,
@@ -69,6 +75,11 @@ export default function MyCropsPage() {
 
   return (
     <div className="space-y-6">
+      <SaveAccountModal
+        open={showSaveModal}
+        onClose={() => setShowSaveModal(false)}
+        onSaved={() => loadData()}
+      />
       <div>
         <h2 className="text-xl font-bold text-[#174D35]">{t.myCrops}</h2>
         <p className="text-xs text-slate-600 mt-0.5">

@@ -23,6 +23,9 @@
 7. **Offline-First PWA**: `vite-plugin-pwa` manifest & Workbox `StaleWhileRevalidate` caching for prices/mandis/crops, offline stale-data banner with timestamp, disabled writes while offline, and Add-to-Home-Screen install banner.
 8. **Fair Price Meter**: Compares latest modal price vs 30-day DB average (`Above / Near / Below recent average`) plus admin-entered `reference_prices` with source citations.
 9. **Shared Transport Group Sell (Coordination Only)**: District-scoped shared truck pools splitting estimated transport cost per quintal while hiding phone numbers and emails.
+10. **Guest Mode & Phone OTP / 4-Digit PIN Auth**: Instant `"Try without login"` (`POST /api/auth/guest`), Phone OTP (`SMSProvider` console + Fast2SMS/MSG91 adapters + `DEMO_OTP`), 4-digit PIN lock after 5 bad attempts, and in-place Guest -> Registered account upgrade.
+11. **Two-Way Mandi Dealer Marketplace**: Verified Mandi Dealers (`DealerProfile` pending Admin approval) post daily `BuyBid` quotes (stored per quintal with `₹/kg` helper and auto end-of-day expiry). Farmers enter `FarmerStock` first (no unfiltered dealer social feed) and see ranked **Best Buyers** sorted by `NET RETURN = (Offer × Qty) − Transport − Spoilage`, with mutual-interest phone/WhatsApp reveal only after `accepted`.
+12. **PWA PNG Icons, WhatsApp Share & Printable QR Poster**: `192x192` & `512x512` PNG app icons, WhatsApp share button, and `/qr` printable poster page.
 
 ---
 
@@ -46,11 +49,11 @@ npm run dev
 ---
 
 ## Test Accounts (Pre-Seeded Pilot)
-| Role | Email | Password | Portal URL |
-| :--- | :--- | :--- | :--- |
-| **Farmer** | `farmer@agriprice.in` | `Farmer@2026!` | `/login` → `/farmer` |
-| **Farmer (Tamil UI)** | `lakshmi@agriprice.in` | `Farmer@2026!` | `/login` → `/farmer` |
-| **Administrator** | `admin@agriprice.in` | `Admin@2026!` | `/admin/login` → `/admin` |
+| Role | Credentials | Portal URL |
+| :--- | :--- | :--- |
+| **Farmer (Phone + PIN)** | Phone: `9876543210` / PIN: `1234` (or `farmer@agriprice.in`) | `/login` → `/farmer` |
+| **Mandi Dealer (Approved Demo)** | Phone: `9876500001` / PIN: `1234` | `/dealer/login` → `/dealer` |
+| **Administrator (Email + Password)** | `admin@agriprice.in` / `Admin@2026!` | `/admin/login` → `/admin` |
 
 ---
 
@@ -58,14 +61,25 @@ npm run dev
 ### Backend (`backend/.env`)
 See `backend/.env.example`:
 - `DATABASE_URL` — Defaults to `sqlite:///./agriprice_guardian.db`; set to Supabase PostgreSQL URI in production.
-- `SECRET_KEY` — JWT signing secret.
+- `SECRET_KEY` — JWT signing secret (`30d` sessions for farmers/dealers, `24h` for admin).
+- `SMS_PROVIDER`, `DEMO_OTP`, `FAST2SMS_API_KEY`, `MSG91_AUTH_KEY` — Phone OTP delivery settings (`console` dev provider by default).
 - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` — Optional Supabase production integration (server-side only).
 - `DATA_GOV_IN_API_KEY` — Optional official AGMARKNET API key (server-side only).
-- `FCM_SERVER_KEY` — Optional Firebase Cloud Messaging key.
+- `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FCM_SERVER_KEY` — Firebase project (`agri-c33a1`) & optional Cloud Messaging / Firestore bridge.
 
 ### Frontend (`frontend/.env` - public-safe only)
-- `VITE_API_URL` — Backend URL for deployed builds (optional in dev; Vite proxies `/api`).
-- `VITE_MAP_STYLE_URL` — Optional MapLibre style JSON URL; defaults to free OpenStreetMap raster tiles.
+- `VITE_API_URL` — Backend URL for deployed builds (e.g. Render URL `https://agriprice-guardian-api.onrender.com`; optional in dev as Vite proxies `/api`).
+- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID` (`agri-c33a1`), `VITE_FIREBASE_AUTH_DOMAIN`, etc. — Public Firebase client config (`frontend/src/services/firebase.js`).
+
+---
+
+## Firebase Hosting & Backend Deployment
+- **Frontend (Firebase Hosting)**: `firebase.json` + `.firebaserc` target project `agri-c33a1` (`https://agri-c33a1.web.app`).
+  ```bash
+  cd frontend && npm run build
+  cd .. && firebase deploy --only hosting --project agri-c33a1
+  ```
+- **Backend (Render / Docker + Firebase CORS & FCM)**: Deploy `backend/` using `render.yaml` or `backend/Dockerfile` (`CORS_ORIGINS` already allows `https://agri-c33a1.web.app` and `https://agri-c33a1.firebaseapp.com`). Set `VITE_API_URL` before building `frontend/dist` to connect the Firebase-hosted frontend directly to the deployed FastAPI service.
 
 ---
 

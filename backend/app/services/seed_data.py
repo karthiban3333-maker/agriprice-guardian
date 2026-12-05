@@ -18,8 +18,12 @@ from app.models.models import (
     DataImport,
     SharedTransportPool,
     SharedTransportParticipant,
+    DealerProfile,
+    BuyBid,
+    FarmerStock,
 )
 from app.services.alert_engine import evaluate_alerts_for_price
+from app.services.matching import default_eod_valid_until
 
 
 def seed_database(db: Session) -> None:
@@ -54,7 +58,7 @@ def seed_database(db: Session) -> None:
             email="farmer@agriprice.in",
             password_hash=hash_password("Farmer@2026!"),
             full_name="Karthik Subramanian",
-            phone="+91-98765-43210",
+            phone="+919876543210",
             role="farmer",
             district="Coimbatore",
             village="Pollachi",
@@ -62,6 +66,8 @@ def seed_database(db: Session) -> None:
             latitude=10.6750,
             longitude=77.0150,
             is_active=True,
+            is_guest=False,
+            pin_hash=hash_password("1234"),
         )
         db.add(farmer1)
         db.flush()
@@ -72,7 +78,7 @@ def seed_database(db: Session) -> None:
             email="lakshmi@agriprice.in",
             password_hash=hash_password("Farmer@2026!"),
             full_name="Lakshmi Narayanan",
-            phone="+91-94431-11223",
+            phone="+919443111223",
             role="farmer",
             district="Coimbatore",
             village="Mettupalayam",
@@ -394,3 +400,110 @@ def seed_database(db: Session) -> None:
             db.add(SharedTransportParticipant(pool_id=pool.id, user_id=farmer1.id, quantity_quintals=25.0))
             db.add(SharedTransportParticipant(pool_id=pool.id, user_id=farmer2.id, quantity_quintals=15.0))
             db.commit()
+
+    # 9. Demo Mandi Dealer + Buy Bids + Sample Ready Farmer Stock (explicitly flagged is_demo=True)
+    if db.query(DealerProfile).count() == 0:
+        cbe = mandi_by_name.get("Coimbatore MGR Wholesale Market")
+        pollachi_m = mandi_by_name.get("Pollachi Uzhavar Sandhai")
+        if cbe:
+            dealer_user = Profile(
+                email=None,
+                password_hash=None,
+                full_name="Muruganandam K (Demo Dealer)",
+                phone="+919876500001",
+                role="dealer",
+                district="Coimbatore",
+                village="RS Puram",
+                preferred_language="ta",
+                latitude=cbe.latitude,
+                longitude=cbe.longitude,
+                is_active=True,
+                is_guest=False,
+                pin_hash=hash_password("1234"),
+            )
+            db.add(dealer_user)
+            db.flush()
+            dp = DealerProfile(
+                user_id=dealer_user.id,
+                mandi_id=cbe.id,
+                business_name="Sri Murugan Mandi Traders",
+                licence_no="TN-CBE-DEMO-01",
+                status="approved",
+                is_demo=True,
+            )
+            db.add(dp)
+            db.flush()
+
+            valid_eod = datetime.utcnow() + timedelta(days=7)
+            for crop_name, price_qtl, min_k, max_k in [
+                ("Tomato", 2950.0, 50.0, 5000.0),
+                ("Onion", 3450.0, 100.0, 8000.0),
+                ("Banana", 2750.0, 100.0, 6000.0),
+            ]:
+                if crop_name in crops:
+                    db.add(
+                        BuyBid(
+                            dealer_id=dp.id,
+                            crop_id=crops[crop_name].id,
+                            price_per_quintal=price_qtl,
+                            min_qty_kg=min_k,
+                            max_qty_kg=max_k,
+                            valid_until=valid_eod,
+                            is_active=True,
+                            is_demo=True,
+                        )
+                    )
+            if pollachi_m and "Tomato" in crops:
+                dealer2 = Profile(
+                    email=None,
+                    password_hash=None,
+                    full_name="Senthil Kumar (Demo Dealer)",
+                    phone="+919876500002",
+                    role="dealer",
+                    district="Coimbatore",
+                    village="Pollachi",
+                    preferred_language="ta",
+                    latitude=pollachi_m.latitude,
+                    longitude=pollachi_m.longitude,
+                    is_active=True,
+                    is_guest=False,
+                    pin_hash=hash_password("1234"),
+                )
+                db.add(dealer2)
+                db.flush()
+                dp2 = DealerProfile(
+                    user_id=dealer2.id,
+                    mandi_id=pollachi_m.id,
+                    business_name="Pollachi Green Produce Co.",
+                    licence_no="TN-POL-DEMO-02",
+                    status="approved",
+                    is_demo=True,
+                )
+                db.add(dp2)
+                db.flush()
+                db.add(
+                    BuyBid(
+                        dealer_id=dp2.id,
+                        crop_id=crops["Tomato"].id,
+                        price_per_quintal=2890.0,
+                        min_qty_kg=50.0,
+                        max_qty_kg=4000.0,
+                        valid_until=valid_eod,
+                        is_active=True,
+                        is_demo=True,
+                    )
+                )
+            db.commit()
+
+    if db.query(FarmerStock).count() == 0 and "Tomato" in crops:
+        db.add(
+            FarmerStock(
+                user_id=farmer2.id,
+                crop_id=crops["Tomato"].id,
+                quantity_kg=600.0,
+                expected_price_per_quintal=2900.0,
+                ready_date=date.today(),
+                status="available",
+            )
+        )
+        db.commit()

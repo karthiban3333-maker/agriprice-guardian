@@ -27,6 +27,12 @@ export default function PublicNavbar() {
           <NavLink to="/features" className={({ isActive }) => (isActive ? "text-[#238653] font-semibold" : "hover:text-[#238653]")}>
             Features
           </NavLink>
+          <NavLink to="/qr" className={({ isActive }) => (isActive ? "text-[#238653] font-semibold" : "hover:text-[#238653]")}>
+            QR Share
+          </NavLink>
+          <NavLink to="/dealer/login" className={({ isActive }) => (isActive ? "text-[#238653] font-semibold" : "hover:text-[#238653]")}>
+            Mandi Dealer
+          </NavLink>
           <NavLink to="/admin/login" className={({ isActive }) => (isActive ? "text-[#238653] font-semibold" : "text-slate-600 hover:text-[#174D35]")}>
             Admin Login
           </NavLink>
