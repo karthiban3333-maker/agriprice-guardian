@@ -3,13 +3,17 @@ import { Award, TrendingUp, TrendingDown } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from "recharts";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i18n";
 import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 
 const PriceComparison3DChart = lazy(() => import("../../components/PriceComparison3DChart"));
 
 export default function PriceComparisonPage() {
   const { user } = useAuth();
+  const { language, t } = usePreferences();
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
   const [cropId, setCropId] = useState("");
@@ -63,37 +67,43 @@ export default function PriceComparisonPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35] dark:text-emerald-300">Compare Market Profits</h2>
-        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-          Markets are ranked by how much money you actually take home after transport &amp; handling expenses.
-        </p>
-      </div>
+      <FarmerSubpageHeader title={t("compareMarkets")} subtitle={t("compareSub")} />
 
       <Card className="p-4 space-y-4">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Choose Crop</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t("chooseCropLabel")}</label>
             <select
               value={cropId}
               onChange={(e) => setCropId(e.target.value)}
               className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700"
             >
               {crops.map((c) => (
-                <option key={c.id} value={c.id}>{c.name} — {c.variety}</option>
+                <option key={c.id} value={c.id}>{localizeCropName(c, language)}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Quantity to Sell (Quintals)</label>
-            <input
-              type="number"
-              min={1}
-              max={10000}
-              value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm dark:bg-slate-800 dark:border-slate-700"
-            />
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t("quantityKgLabel")}</label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.max(1, Number(q) - 1))}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-xs"
+              >
+                -100 {t("kgUnit")}
+              </button>
+              <span className="flex-1 text-center font-extrabold text-sm">
+                {quantity * 100} {t("kgUnit")}
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Number(q) + 1)}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-[#E8F3EA] text-[#174D35] font-bold text-xs"
+              >
+                +100 {t("kgUnit")}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -106,11 +116,10 @@ export default function PriceComparisonPage() {
                 <button
                   key={m.id}
                   onClick={() => toggleMandi(m.id)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                    active
-                      ? "bg-[#174D35] text-white border-[#174D35]"
-                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
-                  }`}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${active
+                    ? "bg-[#174D35] text-white border-[#174D35]"
+                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                    }`}
                 >
                   {m.name}
                 </button>
@@ -187,16 +196,11 @@ export default function PriceComparisonPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-bold">{m.mandi_name}</p>
-                        <p className="text-xs text-slate-500">{m.district} • {formatDate(m.price_date)}</p>
+                        <p className="font-bold">{localizeMandiName(m.mandi_name, language)}</p>
+                        <p className="text-xs text-slate-500">{formatDate(m.price_date, language)}</p>
                       </td>
                       <td className="px-4 py-3 font-semibold">
-                        {formatINR(m.modal_price)}/qtl
-                        {m.is_highest_modal_price && (
-                          <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                            Highest Rate
-                          </span>
-                        )}
+                        {formatPerKg(m.modal_price, language)}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1 font-medium ${m.price_change >= 0 ? "text-[#238653]" : "text-red-600"}`}>
@@ -204,11 +208,11 @@ export default function PriceComparisonPage() {
                           {m.price_change >= 0 ? "+" : ""}{formatINR(m.price_change)} ({m.price_change_percent}%)
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">{m.straight_line_distance_km} km</td>
+                      <td className="px-4 py-3 text-slate-600">{t("kmAway", { km: m.straight_line_distance_km })}</td>
                       <td className="px-4 py-3 text-slate-600">{formatINR(m.estimated_expenses)}</td>
                       <td className="px-4 py-3">
                         <p className="font-bold text-base text-[#174D35] dark:text-emerald-300">{formatINR(m.estimated_net_return)}</p>
-                        <p className="text-[11px] text-slate-500">{formatINR(m.net_return_per_quintal)}/qtl</p>
+                        <p className="text-[11px] text-slate-500">{formatPerKg(m.net_return_per_quintal, language)}</p>
                       </td>
                     </tr>
                   ))}

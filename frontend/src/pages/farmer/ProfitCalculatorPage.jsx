@@ -3,14 +3,16 @@ import { Calculator, Info } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
-import { getT } from "../../utils/i18n";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i18n";
 import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 
 export default function ProfitCalculatorPage() {
   const { user } = useAuth();
   useToast();
-  const t = getT(user?.preferred_language);
+  const { language, t, tObj } = usePreferences();
 
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
@@ -74,44 +76,39 @@ export default function ProfitCalculatorPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35]">{t.profitCalculator}</h2>
-        <p className="text-xs text-slate-600 mt-0.5">
-          Formula: Net Return = Quantity × (Modal Price − Transportation Cost − Other Expenses)
-        </p>
-      </div>
+      <FarmerSubpageHeader title={t("profitCalculator")} subtitle={t("estimateNotice")} />
 
       <div className="grid lg:grid-cols-5 gap-6">
         <Card className="p-6 lg:col-span-2">
           <form onSubmit={handleCalculate} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Crop</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t("chooseCropLabel")}</label>
               <select
                 value={cropId}
                 onChange={(e) => {
                   setCropId(e.target.value);
                   setModalPriceOverride("");
                 }}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800"
               >
                 {crops.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name} ({c.variety})</option>
+                  <option key={c.id} value={c.id}>{localizeCropName(c, language)}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Selected Mandi</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{t("chooseMandiLabel")}</label>
               <select
                 value={mandiId}
                 onChange={(e) => {
                   setMandiId(e.target.value);
                   setModalPriceOverride("");
                 }}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800"
               >
                 {mandis.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name} ({m.district})</option>
+                  <option key={m.id} value={m.id}>{localizeMandiName(m.name, language)}</option>
                 ))}
               </select>
             </div>
@@ -168,13 +165,13 @@ export default function ProfitCalculatorPage() {
               </div>
             </div>
 
-            <button
+              <button
               type="submit"
               disabled={calculating}
-              className="w-full py-3 rounded-xl bg-[#238653] text-white font-semibold text-sm hover:bg-[#174D35] flex items-center justify-center gap-2"
+              className="w-full min-h-[50px] py-3 rounded-xl bg-[#238653] text-white font-bold text-sm hover:bg-[#174D35] flex items-center justify-center gap-2"
             >
               <Calculator className="w-4 h-4" />
-              <span>{t.calculateProfit}</span>
+              <span>{tObj.calculateProfit}</span>
             </button>
           </form>
         </Card>
@@ -184,39 +181,35 @@ export default function ProfitCalculatorPage() {
             <Card className="p-6 border-[#238653]/30">
               <div className="flex items-center justify-between gap-2 mb-4">
                 <div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800">
-                    ESTIMATE ONLY
-                  </span>
-                  <h3 className="text-lg font-bold text-[#174D35] mt-2">{primary.mandi_name}</h3>
+                  <h3 className="text-lg font-bold text-[#174D35] mt-1">{localizeMandiName(primary.mandi_name, language)}</h3>
                 </div>
                 <div className="text-right">
-                  <span className="text-xs text-slate-500 block">Modal Price Used</span>
-                  <span className="text-lg font-bold text-[#1D2B24]">{formatINR(primary.modal_price)}/qtl</span>
+                  <span className="text-lg font-bold text-[#1D2B24]">{formatPerKg(primary.modal_price, language)}</span>
                 </div>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="p-4 rounded-xl bg-[#F6F8F5]">
-                  <p className="text-xs text-slate-500">{t.grossValue}</p>
+                  <p className="text-xs text-slate-500">{tObj.grossValue}</p>
                   <p className="text-xl font-bold text-[#1D2B24] mt-1">{formatINR(primary.gross_selling_value)}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#E8F3EA]">
-                  <p className="text-xs text-[#174D35] font-semibold">{t.netReturn}</p>
+                  <p className="text-xs text-[#174D35] font-semibold">{tObj.netReturn}</p>
                   <p className="text-2xl font-extrabold text-[#174D35] mt-1">{formatINR(primary.estimated_net_return)}</p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[#F6F8F5]">
-                  <p className="text-xs text-slate-500">{t.transportCost}</p>
+                  <p className="text-xs text-slate-500">{tObj.transportCost}</p>
                   <p className="text-base font-bold text-red-700 mt-0.5">− {formatINR(primary.transportation_expense)}</p>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[#F6F8F5]">
-                  <p className="text-xs text-slate-500">{t.otherExpenses}</p>
+                  <p className="text-xs text-slate-500">{tObj.otherExpenses}</p>
                   <p className="text-base font-bold text-red-700 mt-0.5">− {formatINR(primary.other_expenses)}</p>
                 </div>
               </div>
 
               <div className="mt-4 p-3 rounded-xl bg-slate-50 flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-600">{t.netPerQuintal}</span>
-                <span className="text-base font-bold text-[#174D35]">{formatINR(primary.net_return_per_quintal)}/qtl</span>
+                <span className="font-medium text-slate-600">{t("perKgUnit")}</span>
+                <span className="text-base font-bold text-[#174D35]">{formatPerKg(primary.net_return_per_quintal, language)}</span>
               </div>
 
               <p className="mt-3 text-[11px] text-slate-500 flex items-center gap-1.5">

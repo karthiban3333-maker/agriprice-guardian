@@ -1,264 +1,391 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Volume2, PhoneCall, MessageCircle, Ticket, ArrowRight, RefreshCw, Sparkles } from "lucide-react";
-import api from "../../services/api";
-import { useAuth } from "../../context/AuthContext";
 import {
-  getCropEmoji,
-  toPerKg,
-  speakAloud,
-  friendlyErrorMessage,
-} from "../../utils/farmerHelpers";
+  PhoneCall,
+  MessageCircle,
+  Tag,
+  TrendingUp,
+  CheckCircle2,
+  Clock,
+  RefreshCw,
+  AlertTriangle,
+} from "lucide-react";
+import api, { getCachedData, setCachedData } from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
+import { usePreferences } from "../../context/PreferencesContext";
+import { formatDate, getErrorMessage } from "../../utils/format";
+import { cropEmoji } from "../../utils/farmerHelpers";
+import {
+  formatPerKg,
+  localizeCropName,
+  localizeDowngradeReason,
+  localizeGrade,
+  localizeMandiName,
+} from "../../utils/i18n";
+import { Card } from "../../components/UI";
+import FarmHeaderStrip from "../../components/FarmHeaderStrip";
+import LanguageToggleButton from "../../components/LanguageToggleButton";
+import FairPriceMeter from "../../components/FairPriceMeter";
+import SpeakButton from "../../components/SpeakButton";
+
+const CACHE_KEY = "apg_cached_home_overview";
 
 export default function FarmerHomePage() {
   const { user } = useAuth();
-  const lang = user?.preferred_language || localStorage.getItem("apg_lang") || "ta";
+  const { showToast } = useToast();
+  const { language, t } = usePreferences();
 
   const [overview, setOverview] = useState(null);
-  const [acceptedSales, setAcceptedSales] = useState([]);
+  const [interests, setInterests] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [wakingNotice, setWakingNotice] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
   const [error, setError] = useState("");
+  const [respondingId, setRespondingId] = useState(null);
 
   const loadHome = async () => {
     setLoading(true);
     setError("");
+    setFromCache(false);
+    const wakeTimer = setTimeout(() => setWakingNotice(true), 3500);
     try {
-      const [ovRes, intRes] = await Promise.all([
-        api.get("/api/farmer/overview"),
-        api.get("/api/farmer/interests").catch(() => ({ data: [] })),
-      ]);
-      setOverview(ovRes.data);
-      const accepted = (intRes.data || []).filter((i) => i.status === "accepted");
-      setAcceptedSales(accepted);
-    } catch {
-      setError(friendlyErrorMessage(lang));
+      if (user) {
+        const [ovRes, intRes] = await Promise.all([
+          api.get("/api/farmer/overview"),
+          api.get("/api/farmer/interests").catch(() => ({ data: [] })),
+        ]);
+        setOverview(ovRes.data);
+        setInterests(intRes.data || []);
+        setCachedData(CACHE_KEY, ovRes.data);
+      } else {
+        const pubRes = await api.get("/api/farmer/public-prices");
+        setOverview(pubRes.data);
+        setInterests([]);
+        setCachedData(CACHE_KEY, pubRes.data);
+      }
+    } catch (err) {
+      const cached = getCachedData(CACHE_KEY);
+      if (cached) {
+        setOverview(cached);
+        setFromCache(true);
+      } else {
+        setError(getErrorMessage(err, language));
+      }
     } finally {
+      clearTimeout(wakeTimer);
+      setWakingNotice(false);
       setLoading(false);
     }
   };
 
   useEffect(() => {
     loadHome();
-  }, []);
+  }, [user?.id]);
 
-  const firstName =
-    user?.full_name && user.full_name !== "Guest Farmer"
-      ? user.full_name.trim().split(/\s+/)[0]
-      : lang === "ta"
-      ? "நண்பரே"
-      : "Friend";
+  const rawName = (user?.full_name || "").trim();
+  const isNamedUser =
+    Boolean(user) &&
+    !user.is_guest &&
+    Boolean(rawName) &&
+    rawName.toLowerCase() !== "guest farmer";
+  const firstName = isNamedUser ? rawName.split(/\s+/)[0] : "";
+  const greeting = isNamedUser
+    ? t("homeGreetingNamed", { name: firstName })
+    : t("homeGreetingGuest");
 
+  const acceptedInterest = interests.find((i) => i.status === "accepted" && i.quality_status !== "downgraded");
+  const pendingDowngrade = interests.find((i) => i.quality_status === "downgraded");
   const prices = overview?.latest_crop_prices || [];
 
-  const handleReadHome = () => {
-    const greetingText =
-      lang === "ta" ? `வணக்கம் ${firstName}. இன்றைய விலை நிலவரம்.` : `Hello ${firstName}. Today's crop prices.`;
-    const firstPrice = prices[0]
-      ? lang === "ta"
-        ? ` ${prices[0].crop_name_ta || prices[0].crop_name} ஒரு கிலோ ${toPerKg(prices[0].modal_price)} ரூபாய்.`
-        : ` ${prices[0].crop_name} is ${toPerKg(prices[0].modal_price)} rupees per kg.`
-      : "";
-    speakAloud(greetingText + firstPrice, lang);
+  const handleDowngradeDecision = async (interestId, decision) => {
+    setRespondingId(interestId);
+    try {
+      await api.patch(`/api/farmer/interests/${interestId}/downgrade-response`, { decision });
+      showToast(decision === "accept" ? t("yesAccept") : t("noDecline"));
+      loadHome();
+    } catch (err) {
+      showToast(getErrorMessage(err, language), "error");
+    } finally {
+      setRespondingId(null);
+    }
   };
 
-  if (loading) {
-    return (
-      <div className="space-y-4 animate-pulse" aria-busy="true">
-        <div className="h-16 rounded-3xl bg-slate-200/70" />
-        <div className="h-20 rounded-3xl bg-emerald-200/60" />
-        <div className="grid sm:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-40 rounded-3xl bg-slate-200/70" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="bg-white rounded-3xl p-8 text-center border border-red-200 space-y-4">
-        <p className="text-lg font-extrabold text-red-700">{error}</p>
-        <button
-          type="button"
-          onClick={loadHome}
-          className="inline-flex items-center gap-2 min-h-[56px] px-6 rounded-2xl bg-[#174D35] text-white font-extrabold text-base"
-        >
-          <RefreshCw className="w-5 h-5" />
-          <span>{lang === "ta" ? "மீண்டும் முயற்சி" : "Try Again"}</span>
-        </button>
-      </div>
-    );
-  }
+  const getAdviceLine = (p) => {
+    if (p.advice_action === "HOLD" && Number(p.advice_hold_days) > 0 && Number(p.advice_uplift_per_kg) > 0) {
+      return t("homeWaitAdvice", {
+        days: p.advice_hold_days,
+        gain: Math.round(Number(p.advice_uplift_per_kg)),
+      });
+    }
+    if (p.advice_action === "SELL_NOW") {
+      return t("homeSellTodayAdvice");
+    }
+    if (language === "en" && p.advice_text_en) return p.advice_text_en;
+    if (language === "ta" && p.advice_text_ta) return p.advice_text_ta;
+    return null;
+  };
 
   return (
     <div className="space-y-5">
-      {/* Greeting + 🔊 */}
-      <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-emerald-900/10 shadow-sm">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#174D35] dark:text-emerald-300">
-          {lang === "ta" ? `வணக்கம், ${firstName}!` : `Welcome, ${firstName}!`}
-        </h1>
-        <button
-          type="button"
-          onClick={handleReadHome}
-          aria-label="Speak greeting"
-          className="w-14 h-14 rounded-full bg-[#E8F3EA] text-[#174D35] hover:bg-[#d5ebd9] flex items-center justify-center shrink-0 shadow-sm"
-        >
-          <Volume2 className="w-6 h-6" />
-        </button>
-      </div>
+      <FarmHeaderStrip
+        photoKey="home"
+        title={greeting}
+        subtitle={t("homeHeaderSubtitle")}
+        speakText={`${greeting}. ${t("homeHeaderSubtitle")}`}
+        showBack
+        backTo="/"
+        rightActions={<LanguageToggleButton variant="dark" />}
+      />
 
-      {/* Accepted Sales Token Card on Top */}
-      {acceptedSales.map((sale) => {
-        const cleanWa = (sale.counterparty_phone || "").replace(/\D/g, "");
-        const mandiName = sale.pickup_place || sale.mandi_name || "Mandi";
-        const slotDate = sale.slot_date || "";
-        const slotLabel = sale.slot_label || "6-8 AM";
-        return (
-          <div
-            key={sale.id}
-            className="rounded-3xl bg-[#174D35] text-white p-5 sm:p-6 shadow-md border-2 border-[#E7A83E] space-y-4"
+      {fromCache && (
+        <div className="px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-bold flex items-center justify-between gap-2">
+          <span>
+            <span className="inline-block px-2 py-0.5 rounded-lg bg-[#E7A83E] text-[#1D2B24] mr-2">
+              {t("cachedPriceBadge")}
+            </span>
+            {t("cachedNotice")}
+          </span>
+          <button
+            type="button"
+            onClick={loadHome}
+            className="px-3 py-1.5 rounded-xl bg-[#174D35] text-white text-xs font-bold shrink-0"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E7A83E] text-[#1D2B24] text-xs font-extrabold">
-                  <Ticket className="w-4 h-4" />
-                  {lang === "ta" ? `டோக்கன் #${sale.token_no || 1}` : `Token #${sale.token_no || 1}`}
-                </span>
-                <h2 className="text-xl sm:text-2xl font-extrabold pt-1">
-                  {lang === "ta"
-                    ? `${mandiName} மண்டிக்கு வாருங்கள்`
-                    : `Come to ${mandiName}, ${slotLabel}, token ${sale.token_no || 1}`}
-                </h2>
-                <p className="text-sm text-emerald-100 font-semibold">
-                  {slotDate} • {slotLabel} • {sale.crop_name_ta || sale.crop_name} ({sale.quantity_kg} kg)
-                </p>
-                {sale.dealer_business_name && (
-                  <p className="text-xs text-emerald-200">{sale.dealer_business_name}</p>
-                )}
+            {t("retry")}
+          </button>
+        </div>
+      )}
+
+      {/* Quality Downgrade Decision Card (when pending) + Fair Price Meter beside it */}
+      {pendingDowngrade && (
+        <div className="grid lg:grid-cols-2 gap-4 items-start">
+          <Card className="p-4 sm:p-5 bg-amber-50/90 dark:bg-amber-950/40 border-2 border-[#E7A83E] space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-6 h-6 text-[#C68618] shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#1D2B24] dark:text-amber-100">
+                    {t("homeDowngradeTitle")}
+                  </h3>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1 leading-snug">
+                    {t("homeDowngradeQuestion", {
+                      crop: localizeCropName(
+                        { name: pendingDowngrade.crop_name, name_ta: pendingDowngrade.crop_name_ta },
+                        language
+                      ),
+                      oldGrade: localizeGrade(pendingDowngrade.farmer_grade, language),
+                      newGrade: localizeGrade(pendingDowngrade.final_grade, language),
+                      price: Math.round(Number(pendingDowngrade.final_price || 0) / 100),
+                    })}
+                  </p>
+                  {pendingDowngrade.downgrade_reason && (
+                    <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 mt-1">
+                      {t("homeDowngradeReason", {
+                        reason: localizeDowngradeReason(pendingDowngrade.downgrade_reason, language),
+                      })}
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                    {t("homeDowngradeRefuseSafe")}
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  speakAloud(
-                    lang === "ta"
-                      ? `${mandiName} மண்டிக்கு ${slotLabel} நேரத்தில் வாருங்கள். டோக்கன் எண் ${sale.token_no || 1}`
-                      : `Come to ${mandiName}, ${slotLabel}, token ${sale.token_no || 1}`,
-                    lang
-                  )
-                }
-                className="w-12 h-12 rounded-full bg-white/15 text-white flex items-center justify-center shrink-0"
-              >
-                <Volume2 className="w-5 h-5" />
-              </button>
+              <SpeakButton
+                text={t("homeDowngradeQuestion", {
+                  crop: localizeCropName(
+                    { name: pendingDowngrade.crop_name, name_ta: pendingDowngrade.crop_name_ta },
+                    language
+                  ),
+                  oldGrade: localizeGrade(pendingDowngrade.farmer_grade, language),
+                  newGrade: localizeGrade(pendingDowngrade.final_grade, language),
+                  price: Math.round(Number(pendingDowngrade.final_price || 0) / 100),
+                })}
+                size="sm"
+              />
             </div>
 
-            {sale.counterparty_phone && (
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <a
-                  href={`tel:${sale.counterparty_phone}`}
-                  className="min-h-[56px] rounded-2xl bg-white text-[#174D35] font-extrabold text-sm flex items-center justify-center gap-2"
-                >
-                  <PhoneCall className="w-5 h-5" />
-                  <span>{lang === "ta" ? "அழைக்க" : "Call"}</span>
-                </a>
-                <a
-                  href={`https://wa.me/${cleanWa}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-h-[56px] rounded-2xl bg-[#25D366] text-white font-extrabold text-sm flex items-center justify-center gap-2"
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  <span>WhatsApp</span>
-                </a>
-              </div>
-            )}
-          </div>
-        );
-      })}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                disabled={respondingId === pendingDowngrade.id}
+                onClick={() => handleDowngradeDecision(pendingDowngrade.id, "accept")}
+                className="min-h-[60px] rounded-2xl bg-[#238653] text-white font-extrabold text-base hover:bg-[#174D35] disabled:opacity-60"
+              >
+                {t("yesAccept")}
+              </button>
+              <button
+                type="button"
+                disabled={respondingId === pendingDowngrade.id}
+                onClick={() => handleDowngradeDecision(pendingDowngrade.id, "reject")}
+                className="min-h-[60px] rounded-2xl bg-white dark:bg-slate-800 border-2 border-red-300 text-red-700 dark:text-red-300 font-extrabold text-base hover:bg-red-50 disabled:opacity-60"
+              >
+                {t("noDecline")}
+              </button>
+            </div>
+          </Card>
 
-      {/* Huge Green Sell CTA */}
+          {pendingDowngrade.crop_id && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-extrabold text-[#174D35] dark:text-emerald-200 px-1">
+                {t("homeMarketRefLabel")}
+              </p>
+              <FairPriceMeter cropId={pendingDowngrade.crop_id} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Accepted Deal / Mandi Drop Token Card */}
+      {acceptedInterest && (
+        <Card className="p-4 sm:p-5 bg-[#E8F3EA] dark:bg-emerald-950/60 border-2 border-[#238653] space-y-3">
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="w-6 h-6 text-[#238653] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-base sm:text-lg font-extrabold text-[#174D35] dark:text-emerald-200 leading-snug">
+                {t("homeTokenFormat", {
+                  mandi: localizeMandiName(
+                    acceptedInterest.mandi_name || acceptedInterest.pickup_place || "",
+                    language
+                  ),
+                  date: acceptedInterest.slot_date
+                    ? formatDate(acceptedInterest.slot_date, language)
+                    : t("homeTokenNoSlot"),
+                  slot: acceptedInterest.slot_label || t("homeTokenNoSlot"),
+                  token: acceptedInterest.token_no || "—",
+                })}
+              </p>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mt-1">
+                {acceptedInterest.dealer_business_name} • {localizeCropName(acceptedInterest.crop_name, language)}
+              </p>
+            </div>
+          </div>
+
+          {acceptedInterest.counterparty_phone && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <a
+                href={`tel:${acceptedInterest.counterparty_phone}`}
+                className="min-h-[56px] rounded-2xl bg-[#174D35] text-white font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#238653]"
+              >
+                <PhoneCall className="w-5 h-5" />
+                <span>{t("callDealer")}</span>
+              </a>
+              <a
+                href={`https://wa.me/91${String(acceptedInterest.counterparty_phone).replace(/\D/g, "").slice(-10)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[56px] rounded-2xl bg-[#25D366] text-white font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#1fb857]"
+              >
+                <MessageCircle className="w-5 h-5" />
+                <span>{t("whatsappDealer")}</span>
+              </a>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Huge Primary Sell CTA */}
       <Link
         to="/farmer/sell"
-        className="w-full min-h-[82px] px-6 py-5 rounded-3xl bg-[#238653] hover:bg-[#174D35] text-white shadow-lg flex items-center justify-between gap-3 transition-colors"
+        className="w-full min-h-[76px] px-5 py-4 rounded-3xl bg-[#238653] hover:bg-[#174D35] active:scale-[0.99] text-white shadow-md flex items-center justify-between gap-3 transition-all"
       >
-        <div className="flex items-center gap-3">
-          <span className="text-3xl">🌾</span>
-          <div>
-            <span className="text-xl sm:text-2xl font-extrabold block">
-              {lang === "ta" ? "விற்க வேண்டும்" : "I Want to Sell"}
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-[#E7A83E] text-[#1D2B24] flex items-center justify-center shrink-0">
+            <Tag className="w-6 h-6" />
+          </div>
+          <div className="min-w-0">
+            <span className="block text-xl sm:text-2xl font-extrabold leading-tight">
+              {t("homeSellBigBtn")}
             </span>
-            <span className="text-xs text-emerald-100 font-semibold">
-              {lang === "ta" ? "3 எளிய படிகளில் வியாபாரி காண்க" : "Find best buyer in 3 taps"}
+            <span className="block text-xs sm:text-sm text-emerald-100 mt-0.5">
+              {t("homeSellBigSub")}
             </span>
           </div>
         </div>
-        <ArrowRight className="w-7 h-7 shrink-0" />
+        <span className="text-2xl font-extrabold shrink-0" aria-hidden="true">→</span>
       </Link>
 
-      {/* Today's Price (Per Kg) Cards */}
+      {/* Today's Crop Prices (per kg) */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg sm:text-xl font-extrabold text-[#174D35] dark:text-emerald-300">
-            {lang === "ta" ? "இன்றைய விலை (ஒரு கிலோ)" : "Today's Price (per kg)"}
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg sm:text-xl font-extrabold text-[#174D35] dark:text-emerald-200">
+            {t("homeTodayPricesTitle")}
           </h2>
-          <Link to="/farmer/prices" className="text-xs font-bold text-[#238653] underline">
-            {lang === "ta" ? "அனைத்தும் பார்" : "See all"}
+          <Link
+            to="/farmer/prices"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-xl text-xs sm:text-sm font-bold text-[#238653] hover:bg-[#E8F3EA]"
+          >
+            {t("homeViewAllPrices")} →
           </Link>
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-3.5">
-          {prices.map((item) => {
-            const perKg = toPerKg(item.modal_price);
-            const cropLabel = lang === "ta" ? item.crop_name_ta || item.crop_name : item.crop_name;
-            const mandiLabel = lang === "ta" ? item.mandi_name_ta || item.mandi_name : item.mandi_name;
-            const adviceLabel = lang === "ta" ? item.advice_text_ta : item.advice_text_en;
-            const isHold = item.advice_action === "HOLD";
+        {loading ? (
+          <Card className="p-6 text-center space-y-3">
+            <div className="inline-flex items-center gap-2 text-sm font-bold text-[#174D35]">
+              <Clock className="w-5 h-5 animate-spin text-[#E7A83E]" />
+              <span>{wakingNotice ? t("serverWaking") : t("loadingText")}</span>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3 animate-pulse">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="h-28 rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
+              ))}
+            </div>
+          </Card>
+        ) : error ? (
+          <Card className="p-6 text-center space-y-3 border-red-200 bg-red-50/40">
+            <p className="text-sm font-semibold text-red-800">{error}</p>
+            <button
+              type="button"
+              onClick={loadHome}
+              className="min-h-[52px] px-5 rounded-2xl bg-[#174D35] text-white text-sm font-extrabold inline-flex items-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" /> {t("retry")}
+            </button>
+          </Card>
+        ) : prices.length === 0 ? (
+          <Card className="p-6 text-center text-sm text-slate-600">{t("homeNoPrices")}</Card>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {prices.map((p) => {
+              const adviceLine = getAdviceLine(p);
+              const priceKg = formatPerKg(p.modal_price, language);
+              return (
+                <Card
+                  key={`${p.crop_id}-${p.mandi_id}`}
+                  className="p-4 flex flex-col justify-between gap-2.5 border border-emerald-900/10"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-3xl leading-none shrink-0" aria-hidden="true">
+                        {cropEmoji(p.crop_name)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-base sm:text-lg font-extrabold text-[#1D2B24] dark:text-white truncate">
+                          {localizeCropName({ name: p.crop_name, name_ta: p.crop_name_ta }, language)}
+                        </p>
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+                          {localizeMandiName(p.mandi_name, language)}
+                        </p>
+                      </div>
+                    </div>
 
-            return (
-              <div
-                key={item.crop_id}
-                className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-emerald-900/10 shadow-sm flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-4xl shrink-0" role="img" aria-label={cropLabel}>
-                      {getCropEmoji(item.crop_name)}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-extrabold text-[#1D2B24] dark:text-white truncate">
-                        {cropLabel}
-                      </h3>
-                      <p className="text-xs text-slate-500 truncate">{mandiLabel}</p>
+                    <div className="text-right shrink-0">
+                      <p className="text-xl sm:text-2xl font-extrabold text-[#238653] dark:text-emerald-300 leading-none">
+                        {priceKg}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-[#174D35] dark:text-emerald-300">
-                      ₹{perKg}
-                    </span>
-                    <span className="block text-xs font-bold text-slate-500">
-                      {lang === "ta" ? "/கிலோ" : "/kg"}
-                    </span>
-                  </div>
-                </div>
-
-                {adviceLabel && (
-                  <div
-                    className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 ${
-                      isHold
-                        ? "bg-amber-50 text-amber-900 border border-amber-200"
-                        : "bg-[#E8F3EA] text-[#174D35]"
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0 text-[#E7A83E]" />
-                    <span>{adviceLabel}</span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  {adviceLine && (
+                    <div className="px-3 py-2 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40 text-xs font-bold text-[#174D35] dark:text-emerald-200 flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 shrink-0 text-[#238653]" />
+                      <span>{adviceLine}</span>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

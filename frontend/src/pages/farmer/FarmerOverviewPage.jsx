@@ -23,20 +23,25 @@ import {
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { getT } from "../../utils/i18n";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
+import GuestSignInPrompt from "../../components/GuestSignInPrompt";
 import { Card, StatCard, SkeletonDashboard, ErrorState, DataSourceBanner } from "../../components/UI";
 import FairPriceMeter from "../../components/FairPriceMeter";
 
 export default function FarmerOverviewPage() {
   const { user } = useAuth();
-  const lang = user?.preferred_language || "en";
-  const t = getT(lang);
+  const { language: lang, t: tFn, tObj: t } = usePreferences();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const fetchOverview = async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -51,7 +56,16 @@ export default function FarmerOverviewPage() {
 
   useEffect(() => {
     fetchOverview();
-  }, []);
+  }, [user?.id]);
+
+  if (!user) {
+    return (
+      <div className="space-y-5">
+        <FarmerSubpageHeader title={tFn("farmerOverviewTitle")} subtitle={tFn("homeHeaderSubtitle")} />
+        <GuestSignInPrompt />
+      </div>
+    );
+  }
 
   if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={fetchOverview} />;
@@ -61,6 +75,7 @@ export default function FarmerOverviewPage() {
 
   return (
     <div className="space-y-6">
+      <FarmerSubpageHeader title={tFn("farmerOverviewTitle")} subtitle={tFn("homeHeaderSubtitle")} />
       {/* Quick Action Cards for Farmers (Large Touch Targets) */}
       <div className="grid sm:grid-cols-3 gap-3">
         <Link

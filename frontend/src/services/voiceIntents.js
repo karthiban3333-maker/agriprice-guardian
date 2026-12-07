@@ -3,8 +3,15 @@ import api from "./api.js";
 const CROP_ALIASES = [
   { canonical: "Tomato", ta: "தக்காளி", keywords: ["tomato", "tomatoes", "தக்காளி"] },
   { canonical: "Onion", ta: "வெங்காயம்", keywords: ["onion", "onions", "shallot", "வெங்காயம்", "சின்ன வெங்காயம்"] },
+  { canonical: "Potato", ta: "உருளைக்கிழங்கு", keywords: ["potato", "potatoes", "உருளை", "உருளைக்கிழங்கு"] },
+  { canonical: "Brinjal", ta: "கத்திரிக்காய்", keywords: ["brinjal", "eggplant", "கத்திரி", "கத்திரிக்காய்"] },
   { canonical: "Banana", ta: "வாழை", keywords: ["banana", "bananas", "வாழை", "வாழைப்பழம்"] },
   { canonical: "Paddy", ta: "நெல்", keywords: ["paddy", "rice", "dhan", "நெல்", "அரிசி"] },
+  { canonical: "Maize", ta: "மக்காச்சோளம்", keywords: ["maize", "corn", "மக்காச்சோளம்", "சோளம்"] },
+  { canonical: "Turmeric", ta: "மஞ்சள்", keywords: ["turmeric", "மஞ்சள்"] },
+  { canonical: "Coconut", ta: "தேங்காய்", keywords: ["coconut", "தேங்காய்"] },
+  { canonical: "Chilli", ta: "மிளகாய்", keywords: ["chilli", "chili", "மிளகாய்"] },
+  { canonical: "Groundnut", ta: "நிலக்கடலை", keywords: ["groundnut", "peanut", "கடலை", "நிலக்கடலை"] },
 ];
 
 export const EXAMPLE_VOICE_PHRASES = [
@@ -16,14 +23,61 @@ export const EXAMPLE_VOICE_PHRASES = [
   { lang: "en", text: "Open notifications" },
 ];
 
-export function detectCropFromText(rawText) {
+export function detectCropFromText(rawText, cropsList = []) {
   const text = (rawText || "").toLowerCase();
+  if (!text) return null;
   for (const item of CROP_ALIASES) {
     if (item.keywords.some((kw) => text.includes(kw.toLowerCase()))) {
       return item;
     }
   }
+  for (const c of cropsList || []) {
+    if (c.name && text.includes(c.name.toLowerCase())) {
+      return { canonical: c.name, ta: c.name_ta || c.name, cropId: c.id };
+    }
+    if (c.name_ta && text.includes(c.name_ta.toLowerCase())) {
+      return { canonical: c.name, ta: c.name_ta, cropId: c.id };
+    }
+  }
   return null;
+}
+
+export function parsePriceSearchVoiceQuery(rawText, cropsList = []) {
+  const text = (rawText || "").trim().toLowerCase();
+  const cropAlias = detectCropFromText(rawText, cropsList);
+  let matchedCrop = null;
+  if (cropAlias && Array.isArray(cropsList) && cropsList.length > 0) {
+    matchedCrop =
+      cropsList.find((c) => c.id === cropAlias.cropId) ||
+      cropsList.find((c) => c.name?.toLowerCase().includes(cropAlias.canonical.toLowerCase())) ||
+      null;
+  }
+
+  let sortBy = null;
+  if (
+    text.includes("அருகில்") ||
+    text.includes("பக்கம்") ||
+    text.includes("nearby") ||
+    text.includes("near me") ||
+    text.includes("closest")
+  ) {
+    sortBy = "nearby";
+  } else if (
+    text.includes("அதிக விலை") ||
+    text.includes("உயர்ந்த") ||
+    text.includes("highest") ||
+    text.includes("best price") ||
+    text.includes("top price")
+  ) {
+    sortBy = "highest";
+  }
+
+  return {
+    cropAlias,
+    matchedCrop,
+    sortBy,
+    searchText: !matchedCrop && !sortBy ? (rawText || "").trim() : "",
+  };
 }
 
 export function parseVoiceIntent(rawText) {
@@ -143,12 +197,11 @@ export async function executeVoiceQuery(rawText, userCoords = {}, preferredLang 
       };
     }
     const top = rows[0];
+    const perKg = Math.round(Number(top.modal_price || 0) / 100);
     const replyText =
       replyLang === "ta"
-        ? `${cropObj.name_ta || cropObj.name} சமீபத்திய விலை ${top.mandi_name_ta || top.mandi_name}-ல் குவிண்டால் ₹${Math.round(
-            top.modal_price
-          )} (${top.price_date}, ${top.data_category} தரவு).`
-        : `Latest ${cropObj.name} modal price is ₹${Math.round(top.modal_price)} per quintal at ${top.mandi_name} (${top.price_date}, ${top.source}).`;
+        ? `${cropObj.name_ta || cropObj.name} இன்றைய விலை ${top.mandi_name_ta || top.mandi_name} சந்தையில் ஒரு கிலோ ₹${perKg}.`
+        : `Latest ${cropObj.name} price is ₹${perKg} per kg at ${top.mandi_name}.`;
     return { ok: true, replyLang, replyText, navigateTo: "/farmer/prices", data: top };
   }
 
@@ -170,19 +223,16 @@ export async function executeVoiceQuery(rawText, userCoords = {}, preferredLang 
           replyLang === "ta"
             ? `${cropObj.name_ta || cropObj.name} ஒப்பீட்டுக்கு சந்தை தரவு இல்லை.`
             : `No comparable mandi prices found for ${cropObj.name}.`,
-        navigateTo: "/farmer/compare",
+        navigateTo: "/farmer/prices",
       };
     }
     const best = markets[0];
+    const priceKg = Math.round(Number(best.modal_price || 0) / 100);
     const replyText =
       replyLang === "ta"
-        ? `${cropObj.name_ta || cropObj.name} விற்க சிறந்த சந்தை ${best.mandi_name}. மதிப்பிடப்பட்ட நிகர லாபம் குவிண்டால் ₹${Math.round(
-            best.net_return_per_quintal
-          )} (சந்தை விலை ₹${Math.round(best.modal_price)}).`
-        : `Best estimated net-return market for ${cropObj.name} is ${best.mandi_name} at ₹${Math.round(
-            best.net_return_per_quintal
-          )} net per quintal (modal ₹${Math.round(best.modal_price)}/qtl, ~${best.straight_line_distance_km} km away).`;
-    return { ok: true, replyLang, replyText, navigateTo: "/farmer/compare", data: best };
+        ? `${cropObj.name_ta || cropObj.name} விற்க சிறந்த சந்தை ${best.mandi_name}. ஒரு கிலோ விலை ₹${priceKg} (${best.straight_line_distance_km} கி.மீ).`
+        : `Best profit market for ${cropObj.name} is ${best.mandi_name} at ₹${priceKg} per kg (~${best.straight_line_distance_km} km away).`;
+    return { ok: true, replyLang, replyText, navigateTo: "/farmer/prices", data: best };
   }
 
   if (parsed.intent === "SELL_OR_HOLD") {
@@ -203,12 +253,12 @@ export async function executeVoiceQuery(rawText, userCoords = {}, preferredLang 
     const label = replyLang === "ta" && adv.verdict_label_ta ? adv.verdict_label_ta : adv.verdict_label;
     const replyText =
       replyLang === "ta"
-        ? `${cropObj.name_ta || cropObj.name} ஆலோசனை: ${label}. மதிப்பிடப்பட்ட நிகர வருமானம் ₹${Math.round(
+        ? `${cropObj.name_ta || cropObj.name} ஆலோசனை: ${label}. எதிர்பார்க்கும் வருமானம் ₹${Math.round(
             adv.expected_net_return
           )}.`
-        : `${cropObj.name} Advisor: ${label}. Estimated net return is ₹${Math.round(
+        : `${cropObj.name} advice: ${label}. Expected earnings ₹${Math.round(
             adv.expected_net_return
-          )} (${adv.confidence} confidence).`;
+          )}.`;
     return { ok: true, replyLang, replyText, navigateTo: "/farmer/advisor", data: adv };
   }
 

@@ -1,0 +1,146 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [ 5 0 R 7 0 R 9 0 R ] /Count 3 >>
+endobj
+4 0 obj
+<< /Length 3877 >>
+stream
+0.090 0.302 0.208 rg 36 736 523 72 re f
+BT /F2 17 Tf 1 1 1 rg 48 785 Td (AgriPrice Guardian - AI, Decision Logic & Voice Overview) Tj ET
+BT /F1 9.5 Tf 0.906 0.659 0.243 rg 48 765 Td (Factual technical summary of implemented ML, rule-based engines, and Tamil/English voice workflows) Tj ET
+0.137 0.525 0.325 rg 42 718 4 14 re f
+BT /F2 12.5 Tf 0.090 0.302 0.208 rg 52 721 Td (1. Summary: What Uses Machine Learning vs. Deterministic Rules) Tj ET
+BT /F1 10 Tf 0.12 0.16 0.14 rg 46 702 Td (AgriPrice Guardian separates predictive price modeling from financial and agricultural) Tj ET
+BT /F1 10 Tf 0.12 0.16 0.14 rg 46 688.5 Td (business rules so every recommendation shown to farmers is explainable and auditable:) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 675.0 Td (- Machine Learning \(Time-Series Forecasting\): Scikit-learn RandomForestRegressor) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 661.8 Td (  trained on verified historical mandi prices with strictly past lag features) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 648.5999999999999 Td (  \(chronological split, never random split\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 633.3999999999999 Td (- Statistical Baseline Fallback: 7-Day Moving Average baseline when fewer than 12) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 620.1999999999998 Td (  clean lag rows exist; refuses forecasting when fewer than 10 total records exist.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 604.9999999999998 Td (- Rule-Based / Deterministic Systems: Market glut Z-score anomaly rules, Sell-or-Hold) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 591.7999999999997 Td (  net-return optimization, Haversine transport deductions, Open-Meteo weather risk) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 578.5999999999997 Td (  penalties, Fair Price Meter thresholds, Buyer Matching ranking, Grade-Accuracy) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 565.3999999999996 Td (  qualitative labels, and Tamil/English Voice intent parsing.) Tj ET
+0.137 0.525 0.325 rg 42 539.1999999999996 4 14 re f
+BT /F2 12.5 Tf 0.090 0.302 0.208 rg 52 542.1999999999996 Td (2. Price Forecasting Model \(backend/ml/train_model.py & predict.py\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 523.1999999999996 Td (- Algorithm: sklearn.ensemble.RandomForestRegressor \(n_estimators=120, max_depth=8,) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 509.9999999999996 Td (  min_samples_leaf=2, random_state=42\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 494.7999999999996 Td (- 7 Past-Only Lag Features: prev_1d, prev_3d, ma_7d \(7-day rolling mean shifted 1) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 481.5999999999996 Td (  day\), ma_30d \(30-day rolling mean shifted 1 day\), month, dayofweek, and prev_arrival) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 468.39999999999964 Td (  \(forward-filled past arrival quantity\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 453.19999999999965 Td (- Validation & Metrics: Chronological 80% train / 20% holdout test split reporting) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 439.99999999999966 Td (  Mean Absolute Error \(MAE\) and residual standard deviation for prediction uncertainty) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 426.79999999999967 Td (  bands.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 411.5999999999997 Td (- Multi-Step Horizon: Iterative 3-day or 7-day prediction feeding each forecasted step) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 398.3999999999997 Td (  back into subsequent lag features, then refitting on all clean historical rows.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 383.1999999999997 Td (- Explicit Data Guards: Minimum 10 historical records required to forecast; otherwise) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 369.9999999999997 Td (  returns can_forecast=False without fabricating numbers.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.48 rg 46 28 Td (Page 1 of 3 - Generated strictly from verified AgriPrice Guardian codebase) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Length 3591 >>
+stream
+0.090 0.302 0.208 rg 36 782 523 26 re f
+BT /F2 9 Tf 1 1 1 rg 48 791 Td (AgriPrice Guardian - AI, Decision Logic & Voice Overview) Tj ET
+0.137 0.525 0.325 rg 42 752 4 14 re f
+BT /F2 12.5 Tf 0.090 0.302 0.208 rg 52 755 Td (3. Deterministic Decision Engines \(Advisory, Weather, Glut & Fair Meter\)) Tj ET
+BT /F2 10.5 Tf 0.137 0.525 0.325 rg 46 728 Td (Sell-or-Hold Advisor \(backend/app/services/advisor.py & geo.py\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 713 Td (- Formula: net\(mandi, h\) = quantity * \(price - transport - other - storage_cost * h -) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 699.8 Td (  price * spoilage_rate * h - weather_penalty\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 684.5999999999999 Td (- Transport Deduction: Straight-line Haversine distance \(Earth radius 6,371 km\) with) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 671.3999999999999 Td (  baseline Rs. 30 + Rs. 2.50/km per quintal \(or farmer's custom saved transport cost\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 656.1999999999998 Td (- Hold Guardrail: Evaluates day 0 vs. horizons up to min\(crop_shelf_life_days, 7\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 642.9999999999998 Td (  Recommends HOLD only if uplift exceeds max\(3% of sell-now net, Rs. 1/qtl * qty\).) Tj ET
+BT /F2 10.5 Tf 0.137 0.525 0.325 rg 46 619.7999999999997 Td (Weather-Aware Risk Penalty \(backend/app/services/weather.py\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 604.7999999999997 Td (- Data Source: Free Open-Meteo 7-day daily forecast API \(no API key required\), cached) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 591.5999999999997 Td (  for 3 hours in SQLite WeatherCache + in-memory cache; degrades to 'Weather data) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 578.3999999999996 Td (  unavailable' when offline.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 563.1999999999996 Td (- Rule Thresholds: High Risk \(2.5% penalty\) if rain prob >= 70% or rain >= 15 mm or) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 549.9999999999995 Td (  temp >= 40 C; Medium Risk \(1.0% penalty\) if rain prob >= 40% or rain >= 5 mm or temp) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 536.7999999999995 Td (  >= 37 C; Low Risk \(0%\) otherwise.) Tj ET
+BT /F2 10.5 Tf 0.137 0.525 0.325 rg 46 513.5999999999995 Td (Glut / Oversupply Anomaly Detection \(backend/ml/anomaly_detection.py\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 498.59999999999945 Td (- Rule Logic: Compares recent arrivals and prices against prior baseline \(min 10) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 485.39999999999947 Td (  arrival-paired rows\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 470.1999999999995 Td (- Oversupply Warning triggers ONLY on corroborated evidence: arrival Z-score >= 1.5) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 456.9999999999995 Td (  paired with price Z-score <= -1.2 \(or >= 10% price drop\), avoiding false alarms from) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 443.7999999999995 Td (  single-day arrival spikes.) Tj ET
+BT /F2 10.5 Tf 0.137 0.525 0.325 rg 46 420.5999999999995 Td (Fair Price Meter \(backend/app/routes/prices.py\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 405.5999999999995 Td (- Requires at least 5 verified records in the trailing 30-day window. Classifies) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 392.3999999999995 Td (  latest price as Above \(>= +4%\), Below \(<= -4%\), or Near recent average alongside) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 379.19999999999953 Td (  admin reference prices.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.48 rg 46 28 Td (Page 2 of 3 - Generated strictly from verified AgriPrice Guardian codebase) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 3889 >>
+stream
+0.090 0.302 0.208 rg 36 782 523 26 re f
+BT /F2 9 Tf 1 1 1 rg 48 791 Td (AgriPrice Guardian - AI, Decision Logic & Voice Overview) Tj ET
+0.137 0.525 0.325 rg 42 752 4 14 re f
+BT /F2 12.5 Tf 0.090 0.302 0.208 rg 52 755 Td (4. Two-Way Buyer Matching, Photo Rules & Quality Checks) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 736 Td (- Matching & Ranking \(backend/app/services/matching.py & routes/stock.py\): Filters) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 722.8 Td (  active, unflagged dealer bids by canonical crop aliases, quantity range \(kg\), and) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 709.5999999999999 Td (  minimum grade \(A > B > C\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 694.3999999999999 Td (- Per-Grade Pricing: Uses grade-specific bid prices \(price_a, price_b, price_c\) when) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 681.1999999999998 Td (  set, falling back to base price_per_quintal; ranks buyers by net return after) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 667.9999999999998 Td (  transport and transit spoilage.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 652.7999999999997 Td (- Compulsory Crop Photo Gate: Stock created with photo_required=True is blocked) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 639.5999999999997 Td (  \(PHOTO_REQUIRED\) from matching or sending interests until JPEG/PNG upload succeeds) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 626.3999999999996 Td (  \(max 2 MB, private authenticated access only\).) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 611.1999999999996 Td (- Quality Check & Trust Labels: Dealers review crop photos and either confirm grade or) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 597.9999999999995 Td (  downgrade \(size, soft, spots, mixed\). Farmers accept or refuse downgrades with zero) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 584.7999999999995 Td (  penalty. Dealers see only qualitative farmer grade-accuracy labels computed) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 571.5999999999995 Td (  server-side \(never numeric scores\), and dealers downgrading >= 60% across 3+ checks) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 558.3999999999994 Td (  are auto-flagged in Admin Anomalies.) Tj ET
+0.137 0.525 0.325 rg 42 532.1999999999994 4 14 re f
+BT /F2 12.5 Tf 0.090 0.302 0.208 rg 52 535.1999999999994 Td (5. Deterministic Tamil & English Voice System \(Frontend\)) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 516.1999999999994 Td (- Browser Speech APIs: Uses Web Speech API SpeechRecognition and speechSynthesis) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 502.9999999999994 Td (  strictly in the farmer's chosen language \(ta-IN for Tamil, en-IN for English\). No) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 489.7999999999994 Td (  audio files are stored on the backend, and no LLM chatbot is used.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 474.5999999999994 Td (- Intent & Query Parsing \(voiceIntents.js & farmerHelpers.js\): Deterministic keyword) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 461.3999999999994 Td (  matching maps spoken Tamil/English crop aliases \(Tomato, Onion, Potato, Brinjal,) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 448.1999999999994 Td (  Banana, Paddy, etc.\), sort commands \(nearby / 'arugil', highest price / 'adhiga) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 434.99999999999943 Td (  vilai'\), and numeric quantities directly to live REST endpoints.) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 419.79999999999944 Td (- Accessible Read-Aloud & Graceful Fallback: Every farmer screen provides a Back) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 406.59999999999945 Td (  button and speaker icon to read questions and price results aloud; browsers without) Tj ET
+BT /F1 9.8 Tf 0.12 0.16 0.14 rg 52 393.39999999999947 Td (  SpeechRecognition automatically hide the microphone button.) Tj ET
+BT /F1 8.5 Tf 0.45 0.50 0.48 rg 46 28 Td (Page 3 of 3 - Generated strictly from verified AgriPrice Guardian codebase) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 3 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 8 0 R >>
+endobj
+10 0 obj
+<< /Type /Catalog /Pages 3 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000079 00000 n 
+0000000154 00000 n 
+0000000225 00000 n 
+0000004154 00000 n 
+0000004290 00000 n 
+0000007933 00000 n 
+0000008069 00000 n 
+0000012010 00000 n 
+0000012146 00000 n 
+trailer
+<< /Size 11 /Root 10 0 R >>
+startxref
+12196
+%%EOF

@@ -23,6 +23,7 @@ from app.schemas.schemas import (
     BuyBidOut,
     BuyBidUpdate,
     DealerProfileOut,
+    DealerQualityCheckRequest,
     DealerRegisterRequest,
     InterestCreate,
     InterestOut,
@@ -33,11 +34,15 @@ from app.services.crop_aliases import canonical_crop_key
 from app.services.geo import haversine_km
 from app.services.matching import (
     assign_interest_token_and_notify,
+    check_and_flag_excessive_dealer_downgrades,
+    compute_farmer_grade_accuracy_label,
     default_eod_valid_until,
     expire_stale_bids,
     mask_farmer_name,
+    resolve_bid_price_for_grade,
     serialize_interest,
 )
+from app.services.sms_provider import get_sms_provider
 
 router = APIRouter(prefix="/api/dealer", tags=["Mandi Dealer"])
 
@@ -89,6 +94,9 @@ def _to_bid_out(db: Session, bid: BuyBid) -> BuyBidOut:
         variety=crop.variety if crop else None,
         price_per_quintal=bid.price_per_quintal,
         price_per_kg=round(bid.price_per_quintal / 100.0, 2),
+        price_a=getattr(bid, "price_a", None),
+        price_b=getattr(bid, "price_b", None),
+        price_c=getattr(bid, "price_c", None),
         min_qty_kg=bid.min_qty_kg,
         max_qty_kg=bid.max_qty_kg,
         grade=getattr(bid, "grade", "ANY") or "ANY",
@@ -201,6 +209,9 @@ def create_buy_bid(
         dealer_id=dp.id,
         crop_id=crop.id,
         price_per_quintal=round(payload.price_per_quintal, 2),
+        price_a=round(payload.price_a, 2) if payload.price_a else None,
+        price_b=round(payload.price_b, 2) if payload.price_b else None,
+        price_c=round(payload.price_c, 2) if payload.price_c else None,
         min_qty_kg=payload.min_qty_kg,
         max_qty_kg=payload.max_qty_kg,
         grade=payload.grade,
@@ -315,6 +326,10 @@ def search_farmer_stock(
                 "variety": crop_obj.variety,
                 "quantity_kg": st.quantity_kg,
                 "quantity_quintals": round(st.quantity_kg / 100.0, 2),
+                "grade": getattr(st, "grade", "B") or "B",
+                "farmer_grade_accuracy_label": compute_farmer_grade_accuracy_label(
+                    db, farmer_user.id, current_user.preferred_language or "ta"
+                ),
                 "expected_price_per_quintal": st.expected_price_per_quintal,
                 "ready_date": st.ready_date.isoformat(),
                 "farmer_display_name": mask_farmer_name(farmer_user.full_name),
@@ -350,7 +365,10 @@ def list_dealer_interests(
         .order_by(desc(Interest.created_at))
         .all()
     )
-    return [InterestOut(**serialize_interest(db, r, "dealer")) for r in rows]
+    return [
+        InterestOut(**serialize_interest(db, r, "dealer", current_user.preferred_language or "ta"))
+        for r in rows
+    ]
 
 
 @router.post("/interests", response_model=InterestOut, status_code=status.HTTP_201_CREATED)
@@ -407,7 +425,7 @@ def dealer_send_interest(
     )
     db.commit()
     db.refresh(interest)
-    return InterestOut(**serialize_interest(db, interest, "dealer"))
+    return InterestOut(**serialize_interest(db, interest, "dealer", current_user.preferred_language or "ta"))
 
 
 @router.patch("/interests/{id}", response_model=InterestOut)
@@ -432,11 +450,18 @@ def dealer_respond_interest(
     mandi = db.query(Mandi).filter(Mandi.id == dp.mandi_id).first()
     if payload.status == "accepted" and stock:
         assign_interest_token_and_notify(db, interest)
+        farmer_user = db.query(Profile).filter(Profile.id == stock.user_id).first()
+        f_lang = (farmer_user.preferred_language if farmer_user else "ta").lower()
+        notif_msg = (
+            f"Accepted! {mandi.name if mandi else 'Mandi'}, {interest.slot_date}, {interest.slot_label}, Token {interest.token_no}"
+            if f_lang == "en"
+            else f"ஏற்கப்பட்டது! {mandi.name if mandi else 'Mandi'}, {interest.slot_date}, {interest.slot_label}, டோக்கன் {interest.token_no}"
+        )
         db.add(
             Notification(
                 user_id=stock.user_id,
                 title=f"{dp.business_name} accepted your sale interest (Token #{interest.token_no})",
-                message=f"ஏற்கப்பட்டது! {mandi.name if mandi else 'Mandi'}, {interest.slot_date}, {interest.slot_label}, டோக்கன் {interest.token_no}",
+                message=notif_msg,
                 crop_name=crop.name if crop else None,
                 mandi_name=mandi.name if mandi else None,
                 status="unread",
@@ -445,4 +470,106 @@ def dealer_respond_interest(
 
     db.commit()
     db.refresh(interest)
-    return InterestOut(**serialize_interest(db, interest, "dealer"))
+    return InterestOut(**serialize_interest(db, interest, "dealer", current_user.preferred_language or "ta"))
+
+
+@router.patch("/interests/{id}/quality", response_model=InterestOut)
+def dealer_quality_check_interest(
+    id: str,
+    payload: DealerQualityCheckRequest,
+    current_user: Profile = Depends(require_dealer),
+    db: Session = Depends(get_db),
+):
+    dp = _require_approved_dealer(db, current_user)
+    interest = db.query(Interest).filter(Interest.id == id, Interest.dealer_id == dp.id).first()
+    if not interest:
+        raise HTTPException(status_code=404, detail="Interest not found.")
+    if interest.status not in ("pending", "accepted"):
+        raise HTTPException(status_code=400, detail=f"Cannot quality-check an interest with status {interest.status}.")
+
+    stock = db.query(FarmerStock).filter(FarmerStock.id == interest.farmer_stock_id).first()
+    if not stock:
+        raise HTTPException(status_code=404, detail="Farmer stock not found.")
+    crop = db.query(Crop).filter(Crop.id == stock.crop_id).first()
+    farmer_user = db.query(Profile).filter(Profile.id == stock.user_id).first()
+    mandi = db.query(Mandi).filter(Mandi.id == dp.mandi_id).first()
+    bid = db.query(BuyBid).filter(BuyBid.id == interest.bid_id).first() if interest.bid_id else None
+
+    old_grade = getattr(stock, "grade", "B") or "B"
+    interest.updated_at = datetime.utcnow()
+
+    if payload.action == "confirm":
+        eff_price = (
+            resolve_bid_price_for_grade(bid, old_grade)
+            if bid
+            else (stock.expected_price_per_quintal or 0.0)
+        )
+        interest.quality_status = "confirmed"
+        interest.final_grade = old_grade
+        interest.final_price = eff_price if eff_price else None
+        interest.downgrade_reason = None
+
+        if farmer_user:
+            crop_label = (crop.name_ta or crop.name) if (farmer_user.preferred_language == "ta" and crop) else (crop.name if crop else "crop")
+            msg = (
+                f"{dp.business_name} உங்கள் {crop_label} தரம் ({old_grade}) சரியென உறுதி செய்தார்."
+                if farmer_user.preferred_language == "ta"
+                else f"{dp.business_name} confirmed your {crop_label} quality (Grade {old_grade})."
+            )
+            db.add(
+                Notification(
+                    user_id=farmer_user.id,
+                    title="Quality Confirmed" if farmer_user.preferred_language == "en" else "தரம் உறுதி செய்யப்பட்டது",
+                    message=msg,
+                    crop_name=crop.name if crop else None,
+                    mandi_name=mandi.name if mandi else None,
+                    triggered_price=eff_price or None,
+                    status="unread",
+                )
+            )
+    else:
+        new_grade = payload.final_grade or "C"
+        reason = payload.downgrade_reason or "mixed"
+        new_price_qtl = payload.final_price or (
+            resolve_bid_price_for_grade(bid, new_grade)
+            if bid
+            else (stock.expected_price_per_quintal or 2000.0)
+        )
+        interest.quality_status = "downgraded"
+        interest.final_grade = new_grade
+        interest.final_price = round(float(new_price_qtl), 2)
+        interest.downgrade_reason = reason
+
+        price_kg = round(float(new_price_qtl) / 100.0)
+        if farmer_user:
+            f_lang = (farmer_user.preferred_language or "ta").lower()
+            crop_label = (crop.name_ta or crop.name) if (f_lang == "ta" and crop) else (crop.name if crop else "crop")
+            if f_lang == "en":
+                sms_msg = f"Your {crop_label} {old_grade} changed to {new_grade}. Price ₹{price_kg}. Accept?"
+            else:
+                sms_msg = f"உங்கள் {crop_label} {old_grade}-க்கு பதில் {new_grade}. விலை ₹{price_kg}. ஏற்கிறீர்களா?"
+
+            if farmer_user.phone:
+                try:
+                    get_sms_provider().send_message(farmer_user.phone, sms_msg)
+                except Exception:
+                    pass
+
+            db.add(
+                Notification(
+                    user_id=farmer_user.id,
+                    title="Grade Update" if f_lang == "en" else "தரம் குறைப்பு தகவல்",
+                    message=sms_msg,
+                    crop_name=crop.name if crop else None,
+                    mandi_name=mandi.name if mandi else None,
+                    triggered_price=float(new_price_qtl),
+                    status="unread",
+                )
+            )
+
+        db.flush()
+        check_and_flag_excessive_dealer_downgrades(db, dp.id)
+
+    db.commit()
+    db.refresh(interest)
+    return InterestOut(**serialize_interest(db, interest, "dealer", current_user.preferred_language or "ta"))

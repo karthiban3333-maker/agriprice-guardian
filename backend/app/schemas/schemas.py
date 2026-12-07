@@ -68,6 +68,16 @@ class OtpVerifyRequest(BaseModel):
     longitude: Optional[float] = None
 
 
+class FirebasePhoneAuthRequest(BaseModel):
+    id_token: str = Field(..., min_length=10)
+    full_name: Optional[str] = Field(None, max_length=150)
+    district: Optional[str] = Field(None, max_length=100)
+    village: Optional[str] = Field(None, max_length=150)
+    preferred_language: Optional[Literal["en", "ta"]] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
 class PinSetRequest(BaseModel):
     pin: str = Field(..., pattern=r"^\d{4}$")
 
@@ -443,6 +453,9 @@ class DealerStatusUpdateRequest(BaseModel):
 class BuyBidCreate(BaseModel):
     crop_id: str
     price_per_quintal: float = Field(..., gt=0)
+    price_a: Optional[float] = Field(None, gt=0)
+    price_b: Optional[float] = Field(None, gt=0)
+    price_c: Optional[float] = Field(None, gt=0)
     min_qty_kg: float = Field(50.0, gt=0)
     max_qty_kg: float = Field(10000.0, gt=0)
     grade: Literal["A", "B", "C", "ANY"] = "ANY"
@@ -451,6 +464,9 @@ class BuyBidCreate(BaseModel):
 
 class BuyBidUpdate(BaseModel):
     price_per_quintal: Optional[float] = Field(None, gt=0)
+    price_a: Optional[float] = Field(None, gt=0)
+    price_b: Optional[float] = Field(None, gt=0)
+    price_c: Optional[float] = Field(None, gt=0)
     min_qty_kg: Optional[float] = Field(None, gt=0)
     max_qty_kg: Optional[float] = Field(None, gt=0)
     grade: Optional[Literal["A", "B", "C", "ANY"]] = None
@@ -472,6 +488,9 @@ class BuyBidOut(BaseModel):
     variety: Optional[str] = None
     price_per_quintal: float
     price_per_kg: float
+    price_a: Optional[float] = None
+    price_b: Optional[float] = None
+    price_c: Optional[float] = None
     min_qty_kg: float
     max_qty_kg: float
     grade: str = "ANY"
@@ -487,6 +506,7 @@ class FarmerStockCreate(BaseModel):
     crop_id: str
     quantity_kg: float = Field(..., gt=0, le=500000)
     grade: Literal["A", "B", "C"] = "B"
+    photo_required: bool = False
     expected_price_per_quintal: Optional[float] = Field(None, gt=0)
     ready_date: Optional[date] = None
 
@@ -509,6 +529,9 @@ class FarmerStockOut(BaseModel):
     quantity_kg: float
     quantity_quintals: float
     grade: str = "B"
+    photo_url: Optional[str] = None
+    has_photo: bool = False
+    photo_required: bool = False
     expected_price_per_quintal: Optional[float] = None
     ready_date: date
     status: str
@@ -525,6 +548,17 @@ class InterestStatusUpdate(BaseModel):
     status: Literal["accepted", "declined"]
 
 
+class DealerQualityCheckRequest(BaseModel):
+    action: Literal["confirm", "downgrade"]
+    final_grade: Optional[Literal["A", "B", "C"]] = None
+    downgrade_reason: Optional[Literal["size", "soft", "spots", "mixed"]] = None
+    final_price: Optional[float] = Field(None, gt=0)
+
+
+class FarmerDowngradeResponseRequest(BaseModel):
+    decision: Literal["accept", "reject"]
+
+
 class InterestOut(BaseModel):
     id: str
     farmer_stock_id: str
@@ -532,6 +566,16 @@ class InterestOut(BaseModel):
     dealer_id: Optional[str] = None
     initiator: str
     status: str
+    quality_status: str = "pending"
+    final_grade: Optional[str] = None
+    final_price: Optional[float] = None
+    final_price_per_kg: Optional[float] = None
+    downgrade_reason: Optional[str] = None
+    farmer_grade: Optional[str] = None
+    farmer_grade_accuracy_label: Optional[str] = None
+    has_photo: bool = False
+    photo_url: Optional[str] = None
+    crop_id: Optional[str] = None
     note: Optional[str] = None
     crop_name: str
     crop_name_ta: Optional[str] = None

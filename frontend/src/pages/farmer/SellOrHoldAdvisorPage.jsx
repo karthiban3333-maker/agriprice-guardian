@@ -22,15 +22,16 @@ import {
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
-import { getT } from "../../utils/i18n";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i18n";
 import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 
 export default function SellOrHoldAdvisorPage() {
   const { user } = useAuth();
   useToast();
-  const lang = user?.preferred_language || "en";
-  const t = getT(lang);
+  const { language: lang, t: tFn, tObj: t } = usePreferences();
 
   const [crops, setCrops] = useState([]);
   const [cropId, setCropId] = useState("");
@@ -88,17 +89,12 @@ export default function SellOrHoldAdvisorPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35] dark:text-emerald-300 flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-[#E7A83E]" /> {t.sellOrHoldAdvisor}
-        </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{t.advisorSubtitle}</p>
-      </div>
+      <FarmerSubpageHeader title={t.sellOrHoldAdvisor} subtitle={t.advisorSubtitle} />
 
       <Card className="p-5">
         <form onSubmit={runAdvisor} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">Crop</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">{tFn("chooseCropLabel")}</label>
             <select
               value={cropId}
               onChange={(e) => setCropId(e.target.value)}
@@ -106,24 +102,34 @@ export default function SellOrHoldAdvisorPage() {
             >
               {crops.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {lang === "ta" && c.name_ta ? `${c.name_ta} (${c.name})` : c.name} — {c.variety}
+                  {localizeCropName(c, lang)}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-              Quantity (Quintals)
+              {tFn("quantityKgLabel")}
             </label>
-            <input
-              type="number"
-              min={1}
-              step="0.5"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm dark:bg-slate-800 dark:border-slate-700"
-            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.max(1, Number(q) - 1))}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-xs"
+              >
+                -100
+              </button>
+              <span className="flex-1 text-center font-extrabold text-sm">
+                {quantity * 100} {tFn("kgUnit")}
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Number(q) + 1)}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-[#E8F3EA] text-[#174D35] font-bold text-xs"
+              >
+                +100
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
@@ -210,11 +216,11 @@ export default function SellOrHoldAdvisorPage() {
 
             <div className="mt-5 grid sm:grid-cols-3 gap-4">
               <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-emerald-900/10">
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Estimated Total Net Return</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">{t.netReturn}</span>
                 <span className="text-2xl font-extrabold text-[#174D35] dark:text-emerald-300">
                   {formatINR(result.expected_net_return)}
                 </span>
-                <span className="text-xs text-slate-500 block mt-0.5">{formatINR(result.net_per_quintal)}/qtl</span>
+                <span className="text-xs text-slate-500 block mt-0.5">{formatPerKg(result.net_per_quintal, lang)}</span>
               </div>
               <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-emerald-900/10">
                 <span className="text-xs text-slate-500 dark:text-slate-400 block">{t.upliftLabel}</span>
@@ -225,17 +231,14 @@ export default function SellOrHoldAdvisorPage() {
                   {result.uplift_vs_sell_now >= 0 ? "+" : ""}
                   {formatINR(result.uplift_vs_sell_now)}
                 </span>
-                <span className="text-xs text-slate-500 block mt-0.5">
-                  Sell today best: {formatINR(result.best_sell_now_net)}
-                </span>
               </div>
               <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-emerald-900/10">
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Recommended Mandi</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">{t.bestNetMarket}</span>
                 <span className="text-base font-bold text-[#1D2B24] dark:text-white block mt-0.5">
-                  {result.best_mandi?.name}
+                  {localizeMandiName(result.best_mandi?.name, lang)}
                 </span>
                 <span className="text-xs text-slate-500 block mt-0.5">
-                  {result.best_mandi?.district} • ~{result.best_mandi?.distance_km} km straight-line
+                  {tFn("kmAway", { km: result.best_mandi?.distance_km })}
                 </span>
               </div>
             </div>

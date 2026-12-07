@@ -4,8 +4,11 @@ import { Navigation, X, CloudRain, Award, MapPin } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { DISTRICT_COORDS, formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeDistrict, localizeMandiName } from "../../utils/i18n";
 import { Card, LoadingState, ErrorState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 
 function MapRecenter({ lat, lng }) {
   const map = useMap();
@@ -25,7 +28,7 @@ const MARKER_COLORS = {
 export default function NearbyMandisPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const lang = user?.preferred_language || "en";
+  const { language: lang, t } = usePreferences();
 
   const [crops, setCrops] = useState([]);
   const [selectedCrop, setSelectedCrop] = useState("");
@@ -113,28 +116,26 @@ export default function NearbyMandisPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-[#174D35] dark:text-emerald-300">
-            {lang === "ta" ? "அருகிலுள்ள சந்தைகள் (வரைபடம்)" : "Nearby Markets Map"}
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-            Tap a crop below to see nearby mandis ranked by your estimated take-home profit after transport.
-          </p>
-        </div>
-        <button
-          onClick={handleUseBrowserGPS}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-bold hover:bg-[#d8ecdc]"
-        >
-          <Navigation className="w-4 h-4" /> Use My Current GPS
-        </button>
-      </div>
+      <FarmerSubpageHeader
+        title={t("nearbyMandisTitle")}
+        subtitle={t("nearbyMandisSub")}
+        rightSlot={
+          <button
+            type="button"
+            onClick={handleUseBrowserGPS}
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-[#E8F3EA] text-[#174D35] text-xs font-bold hover:bg-[#d8ecdc]"
+          >
+            <Navigation className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("gpsUpdateBtn")}</span>
+          </button>
+        }
+      />
 
       {/* Step 1: Big Friendly Crop Selector Pills */}
       <Card className="p-4 space-y-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-            1. Choose Your Crop
+            {t("chooseCropLabel")}
           </p>
           <div className="flex flex-wrap gap-2">
             {crops.map((c) => {
@@ -150,7 +151,7 @@ export default function NearbyMandisPage() {
                       : "bg-white dark:bg-slate-800 text-[#1D2B24] dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-[#E8F3EA]"
                   }`}
                 >
-                  {lang === "ta" && c.name_ta ? `${c.name_ta} (${c.name})` : c.name}
+                  {localizeCropName(c, lang)}
                 </button>
               );
             })}
@@ -161,7 +162,7 @@ export default function NearbyMandisPage() {
         <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Your District
+              {t("districtLabel")}
             </label>
             <select
               value={district}
@@ -169,13 +170,13 @@ export default function NearbyMandisPage() {
               className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700"
             >
               {Object.keys(DISTRICT_COORDS).map((d) => (
-                <option key={d} value={d}>{d}</option>
+                <option key={d} value={d}>{localizeDistrict(d, lang)}</option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Distance Limit: <strong>{maxDistance} km</strong>
+              {t("kmAway", { km: maxDistance })}
             </label>
             <input
               type="range"
@@ -212,17 +213,16 @@ export default function NearbyMandisPage() {
             </div>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#238653]">
-                Best Estimated Profit Nearby
+                {t("pricesBestProfitBadge")}
               </span>
               <h3 className="text-base font-bold text-[#174D35] dark:text-emerald-200">
-                {bestMandi.name} ({bestMandi.straight_line_distance_km} km away)
+                {localizeMandiName(bestMandi.name, lang)} ({t("kmAway", { km: bestMandi.straight_line_distance_km })})
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Modal Price: <strong>{formatINR(bestMandi.modal_price)}/qtl</strong> • Est. Net Return:{" "}
+                <strong>{formatPerKg(bestMandi.modal_price, lang)}</strong> •{" "}
                 <strong className="text-[#174D35] dark:text-emerald-300">
-                  {formatINR(bestMandi.estimated_net_per_quintal)}/qtl
-                </strong>{" "}
-                ({formatINR(bestMandi.estimated_total_net_return)} total for {quantity} qtl)
+                  {formatPerKg(bestMandi.estimated_net_per_quintal, lang)}
+                </strong>
               </p>
             </div>
           </div>
@@ -355,22 +355,22 @@ export default function NearbyMandisPage() {
                 {m.modal_price ? (
                   <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800">
-                      <span className="text-slate-500 block">Market Price</span>
-                      <span className="font-bold text-sm">{formatINR(m.modal_price)}</span>
+                      <span className="text-slate-500 block">{t("navPrices")}</span>
+                      <span className="font-bold text-sm">{formatPerKg(m.modal_price, lang)}</span>
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#F6F8F5] dark:bg-slate-800">
-                      <span className="text-slate-500 block">Est. Transport</span>
-                      <span className="font-semibold text-sm">{formatINR(m.estimated_transport_per_quintal)}/qtl</span>
+                      <span className="text-slate-500 block">{t("transportCost")}</span>
+                      <span className="font-semibold text-sm">{formatPerKg(m.estimated_transport_per_quintal, lang)}</span>
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#E8F3EA] dark:bg-emerald-900/40">
-                      <span className="text-[#174D35] dark:text-emerald-200 block">Est. Net ({quantity} qtl)</span>
+                      <span className="text-[#174D35] dark:text-emerald-200 block">{t("netReturn")}</span>
                       <span className="font-bold text-sm text-[#174D35] dark:text-emerald-200">
                         {formatINR(m.estimated_total_net_return)}
                       </span>
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-3 text-xs text-slate-500">No verified price record for this crop yet.</p>
+                  <p className="mt-3 text-xs text-slate-500">{t("homeNoPrices")}</p>
                 )}
 
                 <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
@@ -413,8 +413,8 @@ export default function NearbyMandisPage() {
                     <p className="text-slate-500">{formatDate(p.price_date)} • {p.source}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-bold text-sm text-[#174D35] dark:text-emerald-300">{formatINR(p.modal_price)}/qtl</p>
-                    <p className="text-slate-500">Min {formatINR(p.min_price)} / Max {formatINR(p.max_price)}</p>
+                    <p className="font-bold text-sm text-[#174D35] dark:text-emerald-300">{formatPerKg(p.modal_price, lang)}</p>
+                    <p className="text-slate-500">{formatPerKg(p.min_price, lang)} – {formatPerKg(p.max_price, lang)}</p>
                   </div>
                 </div>
               ))}

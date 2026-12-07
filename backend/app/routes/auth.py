@@ -25,9 +25,11 @@ from app.schemas.schemas import (
     GuestAuthRequest,
     OtpSendRequest,
     OtpVerifyRequest,
+    FirebasePhoneAuthRequest,
     PinSetRequest,
     PinLoginRequest,
 )
+from app.services.firebase_bridge import verify_firebase_phone_id_token
 from app.services.sms_provider import get_sms_provider, normalize_phone
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -169,6 +171,62 @@ def verify_otp(
     db: Session = Depends(get_db),
 ):
     norm_phone = verify_phone_otp_record(db, payload.phone, payload.otp)
+    return _complete_phone_auth(
+        db=db,
+        norm_phone=norm_phone,
+        optional_user=optional_user,
+        full_name=payload.full_name,
+        district=payload.district,
+        village=payload.village,
+        preferred_language=payload.preferred_language,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+    )
+
+
+@router.post("/firebase-phone", response_model=AuthResponse)
+def firebase_phone_login(
+    payload: FirebasePhoneAuthRequest,
+    optional_user: Optional[Profile] = Depends(_get_optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Verify a Firebase Phone Auth ID token via firebase-admin and issue a 30-day session JWT.
+    Does NOT touch the local OtpVerification table.
+    """
+    try:
+        claims = verify_firebase_phone_id_token(payload.id_token)
+        norm_phone = normalize_phone(claims["phone_number"])
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_FIREBASE_TOKEN", "message": f"Invalid Firebase Phone Auth token: {exc}"},
+        )
+
+    return _complete_phone_auth(
+        db=db,
+        norm_phone=norm_phone,
+        optional_user=optional_user,
+        full_name=payload.full_name,
+        district=payload.district,
+        village=payload.village,
+        preferred_language=payload.preferred_language,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+    )
+
+
+def _complete_phone_auth(
+    db: Session,
+    norm_phone: str,
+    optional_user: Optional[Profile],
+    full_name: Optional[str],
+    district: Optional[str],
+    village: Optional[str],
+    preferred_language: Optional[str],
+    latitude: Optional[float],
+    longitude: Optional[float],
+) -> AuthResponse:
     existing_phone_user = db.query(Profile).filter(Profile.phone == norm_phone).first()
 
     # If the caller is currently a guest session, upgrade THAT SAME profile row in-place!
@@ -180,18 +238,18 @@ def verify_otp(
             )
         optional_user.phone = norm_phone
         optional_user.is_guest = False
-        if payload.full_name and payload.full_name.strip():
-            optional_user.full_name = payload.full_name.strip()
-        if payload.district and payload.district.strip():
-            optional_user.district = payload.district.strip()
-        if payload.village is not None:
-            optional_user.village = payload.village.strip() or None
-        if payload.preferred_language:
-            optional_user.preferred_language = payload.preferred_language
-        if payload.latitude is not None:
-            optional_user.latitude = payload.latitude
-        if payload.longitude is not None:
-            optional_user.longitude = payload.longitude
+        if full_name and full_name.strip():
+            optional_user.full_name = full_name.strip()
+        if district and district.strip():
+            optional_user.district = district.strip()
+        if village is not None:
+            optional_user.village = village.strip() or None
+        if preferred_language:
+            optional_user.preferred_language = preferred_language
+        if latitude is not None:
+            optional_user.latitude = latitude
+        if longitude is not None:
+            optional_user.longitude = longitude
         optional_user.pin_failed_attempts = 0
         optional_user.pin_locked_until = None
         db.commit()
@@ -205,14 +263,14 @@ def verify_otp(
             email=None,
             phone=norm_phone,
             password_hash=None,
-            full_name=(payload.full_name or "Farmer").strip(),
+            full_name=(full_name or "Farmer").strip(),
             role="farmer",
             is_guest=False,
-            district=(payload.district or "Coimbatore").strip(),
-            village=payload.village.strip() if payload.village else None,
-            preferred_language=payload.preferred_language or "ta",
-            latitude=payload.latitude if payload.latitude is not None else 11.0168,
-            longitude=payload.longitude if payload.longitude is not None else 76.9558,
+            district=(district or "Coimbatore").strip(),
+            village=village.strip() if village else None,
+            preferred_language=preferred_language or "ta",
+            latitude=latitude if latitude is not None else 11.0168,
+            longitude=longitude if longitude is not None else 76.9558,
             is_active=True,
         )
         db.add(user)
@@ -222,7 +280,6 @@ def verify_otp(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This account has been deactivated by an administrator.",
             )
-        # OTP verification also unlocks a locked PIN
         user.pin_failed_attempts = 0
         user.pin_locked_until = None
 

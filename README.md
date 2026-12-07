@@ -81,6 +81,24 @@ See `backend/.env.example`:
   ```
 - **Backend (Render / Docker + Firebase CORS & FCM)**: Deploy `backend/` using `render.yaml` or `backend/Dockerfile` (`CORS_ORIGINS` already allows `https://agri-c33a1.web.app` and `https://agri-c33a1.firebaseapp.com`). Set `VITE_API_URL` before building `frontend/dist` to connect the Firebase-hosted frontend directly to the deployed FastAPI service.
 
+### Firebase Phone Auth & Test Numbers
+1. In Firebase Console (`agri-c33a1`) → **Authentication → Sign-in method → Phone**, enable **Phone** sign-in.
+2. Under **Authentication → Settings → Authorized domains**, ensure `agri-c33a1.web.app`, `agri-c33a1.firebaseapp.com`, and `localhost` are listed so reCAPTCHA works in production and local testing.
+3. Add **Phone numbers for testing** in Firebase Console so test OTPs work without SMS billing:
+   - `+91 9876543210` → Verification code `123456`
+   - `+91 9876500001` → Verification code `654321`
+   - `+91 9999988888` → Verification code `112233`
+4. New farmer signups use Firebase Phone Auth (`RecaptchaVerifier` + `+91XXXXXXXXXX`) exchanged via `POST /api/auth/firebase-phone` (`firebase-admin`) for a 30-day JWT; existing accounts can also sign in with their 4-digit PIN.
+
+### Persistent Crop Photo Storage (Render Note)
+Render's free instance filesystem is ephemeral (wiped on restart/deploy). Configure one of these persistent object storage backends in Render Environment Variables so farmer crop photos persist across restarts:
+- **Option A (Supabase Storage)**: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` (private bucket e.g. `stock-photos`)
+- **Option B (Firebase Cloud Storage)**: `FIREBASE_SERVICE_ACCOUNT_JSON`, `FIREBASE_STORAGE_BUCKET` (e.g. `agri-c33a1.firebasestorage.app`)
+- **Local Dev Fallback**: Stores files in `PHOTO_STORAGE_DIR` (`./private_uploads/stock_photos`), never exposed as public static files (`GET /api/stock/{id}/photo` requires owner, admin, or linked dealer auth).
+
+### AI, Forecasting & Voice Architecture
+See [docs/AI_VOICE_OVERVIEW.pdf](docs/AI_VOICE_OVERVIEW.pdf) for the full 3-page summary distinguishing ML (`RandomForestRegressor` with strictly past lag features and chronological validation + 7-day Moving Average fallback) from deterministic rule-based engines (Z-score glut detection, Sell-or-Hold net-return advisor, Open-Meteo 3-hour cached weather risk, Fair Price Meter, per-grade buyer matching with qualitative accuracy labels, and browser `ta-IN`/`en-IN` voice parsing).
+
 ---
 
 ## Known Limitations & Privacy Notes

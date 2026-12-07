@@ -406,6 +406,9 @@ CREATE TABLE IF NOT EXISTS public.buy_bids (
     dealer_id UUID NOT NULL REFERENCES public.dealer_profiles(id) ON DELETE CASCADE,
     crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
     price_per_quintal NUMERIC(10, 2) NOT NULL CHECK (price_per_quintal > 0),
+    price_a NUMERIC(10, 2),
+    price_b NUMERIC(10, 2),
+    price_c NUMERIC(10, 2),
     min_qty_kg NUMERIC(10, 2) NOT NULL DEFAULT 50 CHECK (min_qty_kg > 0),
     max_qty_kg NUMERIC(10, 2) NOT NULL DEFAULT 10000 CHECK (max_qty_kg >= min_qty_kg),
     valid_until TIMESTAMPTZ NOT NULL,
@@ -417,6 +420,9 @@ CREATE TABLE IF NOT EXISTS public.buy_bids (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.buy_bids ADD COLUMN IF NOT EXISTS grade TEXT NOT NULL DEFAULT 'ANY';
+ALTER TABLE public.buy_bids ADD COLUMN IF NOT EXISTS price_a NUMERIC(10, 2);
+ALTER TABLE public.buy_bids ADD COLUMN IF NOT EXISTS price_b NUMERIC(10, 2);
+ALTER TABLE public.buy_bids ADD COLUMN IF NOT EXISTS price_c NUMERIC(10, 2);
 CREATE INDEX IF NOT EXISTS idx_buy_bids_crop_active ON public.buy_bids(crop_id, is_active, valid_until);
 
 CREATE TABLE IF NOT EXISTS public.farmer_stocks (
@@ -425,12 +431,16 @@ CREATE TABLE IF NOT EXISTS public.farmer_stocks (
     crop_id UUID NOT NULL REFERENCES public.crops(id) ON DELETE CASCADE,
     quantity_kg NUMERIC(10, 2) NOT NULL CHECK (quantity_kg > 0),
     grade TEXT NOT NULL DEFAULT 'B' CHECK (grade IN ('A', 'B', 'C')),
+    photo_path TEXT,
+    photo_required BOOLEAN NOT NULL DEFAULT FALSE,
     expected_price_per_quintal NUMERIC(10, 2),
     ready_date DATE NOT NULL DEFAULT CURRENT_DATE,
     status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'matched', 'sold', 'withdrawn')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.farmer_stocks ADD COLUMN IF NOT EXISTS grade TEXT NOT NULL DEFAULT 'B';
+ALTER TABLE public.farmer_stocks ADD COLUMN IF NOT EXISTS photo_path TEXT;
+ALTER TABLE public.farmer_stocks ADD COLUMN IF NOT EXISTS photo_required BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_farmer_stocks_user ON public.farmer_stocks(user_id, status);
 
 CREATE TABLE IF NOT EXISTS public.interests (
@@ -440,6 +450,10 @@ CREATE TABLE IF NOT EXISTS public.interests (
     dealer_id UUID REFERENCES public.dealer_profiles(id) ON DELETE CASCADE,
     initiator TEXT NOT NULL CHECK (initiator IN ('farmer', 'dealer')),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'expired')),
+    quality_status TEXT NOT NULL DEFAULT 'pending' CHECK (quality_status IN ('pending', 'confirmed', 'downgraded', 'farmer_accepted', 'farmer_rejected')),
+    final_grade TEXT,
+    final_price NUMERIC(10, 2),
+    downgrade_reason TEXT,
     token_no INTEGER,
     slot_date DATE,
     slot_label TEXT,
@@ -450,6 +464,10 @@ CREATE TABLE IF NOT EXISTS public.interests (
 ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS token_no INTEGER;
 ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS slot_date DATE;
 ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS slot_label TEXT;
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS quality_status TEXT NOT NULL DEFAULT 'pending';
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS final_grade TEXT;
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS final_price NUMERIC(10, 2);
+ALTER TABLE public.interests ADD COLUMN IF NOT EXISTS downgrade_reason TEXT;
 CREATE INDEX IF NOT EXISTS idx_interests_stock_dealer ON public.interests(farmer_stock_id, dealer_id, status);
 
 ALTER TABLE public.otp_verifications ENABLE ROW LEVEL SECURITY;

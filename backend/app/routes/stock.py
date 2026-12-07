@@ -1,10 +1,11 @@
 from datetime import date, datetime
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from app.core.security import require_farmer, require_registered_farmer
+from app.core.security import get_current_user, require_farmer, require_registered_farmer
+from app.services.photo_storage import load_stock_photo, save_stock_photo, validate_photo_upload
 from app.database import get_db
 from app.models.models import (
     BuyBid,
@@ -17,6 +18,7 @@ from app.models.models import (
     Profile,
 )
 from app.schemas.schemas import (
+    FarmerDowngradeResponseRequest,
     FarmerStockCreate,
     FarmerStockOut,
     FarmerStockUpdate,
@@ -30,6 +32,7 @@ from app.services.matching import (
     compute_bid_net_return,
     expire_stale_bids,
     grade_matches,
+    resolve_bid_price_for_grade,
     serialize_interest,
 )
 
@@ -38,6 +41,7 @@ router = APIRouter(tags=["Farmer Stock & Buyer Matching"])
 
 def _to_stock_out(db: Session, st: FarmerStock) -> FarmerStockOut:
     crop = db.query(Crop).filter(Crop.id == st.crop_id).first()
+    has_photo = bool(getattr(st, "photo_path", None))
     return FarmerStockOut(
         id=st.id,
         user_id=st.user_id,
@@ -48,6 +52,9 @@ def _to_stock_out(db: Session, st: FarmerStock) -> FarmerStockOut:
         quantity_kg=st.quantity_kg,
         quantity_quintals=round(st.quantity_kg / 100.0, 2),
         grade=getattr(st, "grade", "B") or "B",
+        photo_url=f"/api/stock/{st.id}/photo" if has_photo else None,
+        has_photo=has_photo,
+        photo_required=bool(getattr(st, "photo_required", False)),
         expected_price_per_quintal=st.expected_price_per_quintal,
         ready_date=st.ready_date,
         status=st.status,
@@ -84,6 +91,7 @@ def create_stock(
         crop_id=crop.id,
         quantity_kg=round(payload.quantity_kg, 2),
         grade=payload.grade,
+        photo_required=bool(payload.photo_required),
         expected_price_per_quintal=payload.expected_price_per_quintal,
         ready_date=payload.ready_date or date.today(),
         status="available",
@@ -92,6 +100,79 @@ def create_stock(
     db.commit()
     db.refresh(st)
     return _to_stock_out(db, st)
+
+
+@router.post("/api/stock/{id}/photo", response_model=FarmerStockOut)
+async def upload_stock_photo(
+    id: str,
+    file: UploadFile = File(...),
+    current_user: Profile = Depends(require_registered_farmer),
+    db: Session = Depends(get_db),
+):
+    st = db.query(FarmerStock).filter(FarmerStock.id == id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Stock listing not found.")
+    if st.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the stock owner can upload a crop photo.")
+
+    raw = await file.read()
+    try:
+        mime = validate_photo_upload(raw, file.content_type or "")
+    except ValueError as exc:
+        code = str(exc)
+        if code == "FILE_TOO_LARGE":
+            raise HTTPException(
+                status_code=413,
+                detail={"code": "FILE_TOO_LARGE", "message": "Photo size exceeds 2 MB limit."},
+            )
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_FILE_TYPE", "message": "Only JPEG or PNG crop photos are allowed."},
+        )
+
+    storage_key = save_stock_photo(st.id, raw, mime)
+    st.photo_path = storage_key
+    db.commit()
+    db.refresh(st)
+    return _to_stock_out(db, st)
+
+
+@router.get("/api/stock/{id}/photo")
+def get_stock_photo(
+    id: str,
+    current_user: Profile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    st = db.query(FarmerStock).filter(FarmerStock.id == id).first()
+    if not st or not getattr(st, "photo_path", None):
+        raise HTTPException(status_code=404, detail="Crop photo not found.")
+
+    allowed = False
+    if st.user_id == current_user.id or current_user.role == "admin":
+        allowed = True
+    elif current_user.role == "dealer":
+        dp = db.query(DealerProfile).filter(DealerProfile.user_id == current_user.id).first()
+        if dp:
+            has_interest = (
+                db.query(Interest.id)
+                .filter(Interest.farmer_stock_id == st.id, Interest.dealer_id == dp.id)
+                .first()
+            )
+            allowed = bool(has_interest)
+
+    if not allowed:
+        raise HTTPException(status_code=403, detail="You do not have permission to view this crop photo.")
+
+    try:
+        data, mime = load_stock_photo(st.photo_path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Crop photo file is unavailable.")
+
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 @router.patch("/api/stock/{id}", response_model=FarmerStockOut)
@@ -135,6 +216,11 @@ def get_best_buyers_for_stock(
     stock = db.query(FarmerStock).filter(FarmerStock.id == stock_id, FarmerStock.user_id == current_user.id).first()
     if not stock:
         raise HTTPException(status_code=404, detail="Stock listing not found.")
+    if getattr(stock, "photo_required", False) and not getattr(stock, "photo_path", None):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "PHOTO_REQUIRED", "message": "Crop photo is required before matching buyers."},
+        )
 
     stock_crop = db.query(Crop).filter(Crop.id == stock.crop_id).first()
     if not stock_crop:
@@ -179,6 +265,7 @@ def get_best_buyers_for_stock(
             continue
 
         metrics = compute_bid_net_return(db, stock, current_user, bid, mandi, stock_crop)
+        eff_price = resolve_bid_price_for_grade(bid, getattr(stock, "grade", "B"))
         rel_interest = interest_by_bid.get(bid.id) or interest_by_dealer.get(dealer.id)
         is_accepted = bool(rel_interest and rel_interest.status == "accepted")
 
@@ -194,8 +281,11 @@ def get_best_buyers_for_stock(
                 "mandi_longitude": mandi.longitude,
                 "crop_name": bid_crop.name,
                 "crop_name_ta": bid_crop.name_ta,
-                "price_per_quintal": bid.price_per_quintal,
-                "price_per_kg": round(bid.price_per_quintal / 100.0, 2),
+                "price_per_quintal": eff_price,
+                "price_per_kg": round(eff_price / 100.0, 2),
+                "price_a": getattr(bid, "price_a", None),
+                "price_b": getattr(bid, "price_b", None),
+                "price_c": getattr(bid, "price_c", None),
                 "min_qty_kg": bid.min_qty_kg,
                 "max_qty_kg": bid.max_qty_kg,
                 "grade": getattr(bid, "grade", "ANY") or "ANY",
@@ -244,6 +334,11 @@ def farmer_send_interest(
     stock = db.query(FarmerStock).filter(FarmerStock.id == payload.farmer_stock_id, FarmerStock.user_id == current_user.id).first()
     if not stock:
         raise HTTPException(status_code=404, detail="Stock listing not found.")
+    if getattr(stock, "photo_required", False) and not getattr(stock, "photo_path", None):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "PHOTO_REQUIRED", "message": "Crop photo is required before sending buyer interest."},
+        )
     if not payload.bid_id:
         raise HTTPException(status_code=400, detail="bid_id is required to express interest in a buyer bid.")
 
@@ -279,14 +374,15 @@ def farmer_send_interest(
 
     crop = db.query(Crop).filter(Crop.id == stock.crop_id).first()
     mandi = db.query(Mandi).filter(Mandi.id == dealer.mandi_id).first()
+    eff_bid_price = resolve_bid_price_for_grade(bid, getattr(stock, "grade", "B"))
     db.add(
         Notification(
             user_id=dealer.user_id,
             title=f"Farmer offer: {stock.quantity_kg:.0f} kg {crop.name if crop else 'crop'}",
-            message=f"A farmer in {current_user.district} is interested in your ₹{bid.price_per_quintal:.0f}/qtl bid for {crop.name if crop else 'crop'}. Accept in Dealer Interests to connect.",
+            message=f"A farmer in {current_user.district} is interested in your ₹{eff_bid_price:.0f}/qtl bid for {crop.name if crop else 'crop'}. Accept in Dealer Interests to connect.",
             crop_name=crop.name if crop else None,
             mandi_name=mandi.name if mandi else None,
-            triggered_price=bid.price_per_quintal,
+            triggered_price=eff_bid_price,
             status="unread",
         )
     )
@@ -323,6 +419,64 @@ def farmer_respond_interest(
                     user_id=dealer.user_id,
                     title=f"Farmer accepted your buy interest (Token #{interest.token_no})",
                     message=f"{current_user.full_name} accepted your interest for {stock.quantity_kg if stock else 0:.0f} kg {crop.name if crop else 'crop'}. Token #{interest.token_no} ({interest.slot_date}, {interest.slot_label}).",
+                    crop_name=crop.name if crop else None,
+                    status="unread",
+                )
+            )
+
+    db.commit()
+    db.refresh(interest)
+    return InterestOut(**serialize_interest(db, interest, "farmer"))
+
+
+@router.patch("/api/farmer/interests/{id}/downgrade-response", response_model=InterestOut)
+def farmer_respond_downgrade(
+    id: str,
+    payload: FarmerDowngradeResponseRequest,
+    current_user: Profile = Depends(require_registered_farmer),
+    db: Session = Depends(get_db),
+):
+    stock_ids = [s.id for s in db.query(FarmerStock.id).filter(FarmerStock.user_id == current_user.id).all()]
+    interest = db.query(Interest).filter(Interest.id == id, Interest.farmer_stock_id.in_(stock_ids)).first()
+    if not interest:
+        raise HTTPException(status_code=404, detail="Interest not found.")
+    if getattr(interest, "quality_status", "pending") != "downgraded":
+        raise HTTPException(status_code=400, detail="No pending grade downgrade on this interest.")
+
+    stock = db.query(FarmerStock).filter(FarmerStock.id == interest.farmer_stock_id).first()
+    crop = db.query(Crop).filter(Crop.id == stock.crop_id).first() if stock else None
+    dealer = db.query(DealerProfile).filter(DealerProfile.id == interest.dealer_id).first() if interest.dealer_id else None
+
+    interest.updated_at = datetime.utcnow()
+    if payload.decision == "accept":
+        interest.quality_status = "farmer_accepted"
+        if interest.status == "pending":
+            interest.status = "accepted"
+            if interest.dealer_id:
+                assign_interest_token_and_notify(db, interest)
+        if stock:
+            stock.status = "matched"
+        if dealer:
+            db.add(
+                Notification(
+                    user_id=dealer.user_id,
+                    title=f"Farmer accepted updated grade ({interest.final_grade})",
+                    message=f"{current_user.full_name} accepted the {interest.final_grade} grade price for {crop.name if crop else 'crop'}.",
+                    crop_name=crop.name if crop else None,
+                    status="unread",
+                )
+            )
+    else:
+        interest.quality_status = "farmer_rejected"
+        interest.status = "declined"
+        if stock and stock.status == "matched":
+            stock.status = "available"
+        if dealer:
+            db.add(
+                Notification(
+                    user_id=dealer.user_id,
+                    title="Farmer declined downgraded price",
+                    message=f"Farmer declined the updated grade ({interest.final_grade}) offer for {crop.name if crop else 'crop'}.",
                     crop_name=crop.name if crop else None,
                     status="unread",
                 )

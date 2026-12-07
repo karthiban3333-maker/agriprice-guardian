@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Package,
   Plus,
   Trash2,
   ArrowRight,
@@ -14,16 +13,19 @@ import {
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
-import { getT } from "../../utils/i18n";
-import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { usePreferences } from "../../context/PreferencesContext";
+import { formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName, localizeStatus } from "../../utils/i18n";
+import { cropEmoji } from "../../utils/farmerHelpers";
 import { Card, SkeletonDashboard, ErrorState, EmptyState } from "../../components/UI";
 import SaveAccountModal from "../../components/SaveAccountModal";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
+import GuestSignInPrompt from "../../components/GuestSignInPrompt";
 
 export default function MyStockPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const lang = user?.preferred_language || "ta";
-  const t = getT(lang);
+  const { language, t } = usePreferences();
 
   const [crops, setCrops] = useState([]);
   const [stocks, setStocks] = useState([]);
@@ -34,12 +36,16 @@ export default function MyStockPage() {
 
   const [form, setForm] = useState({
     crop_id: "",
-    quantity_kg: "500",
-    expected_price_per_quintal: "",
+    quantity_kg: 500,
+    expected_price_per_kg: "",
     ready_date: new Date().toISOString().slice(0, 10),
   });
 
   const loadData = async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -56,7 +62,7 @@ export default function MyStockPage() {
         setForm((f) => ({ ...f, crop_id: cList[0].id }));
       }
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(getErrorMessage(err, language));
     } finally {
       setLoading(false);
     }
@@ -64,7 +70,7 @@ export default function MyStockPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [user?.id]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -76,25 +82,25 @@ export default function MyStockPage() {
       await api.post("/api/stock", {
         crop_id: form.crop_id,
         quantity_kg: Number(form.quantity_kg),
-        expected_price_per_quintal: form.expected_price_per_quintal
-          ? Number(form.expected_price_per_quintal)
+        expected_price_per_quintal: form.expected_price_per_kg
+          ? Number(form.expected_price_per_kg) * 100
           : null,
         ready_date: form.ready_date,
       });
-      showToast(lang === "ta" ? "சரக்கு பதிவு செய்யப்பட்டது!" : "Harvest stock saved!");
+      showToast(t("save"));
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
 
   const handleDelete = async (id) => {
     try {
       await api.delete(`/api/stock/${id}`);
-      showToast("Stock listing deleted.");
+      showToast(t("deleteBtn"));
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
 
@@ -105,12 +111,21 @@ export default function MyStockPage() {
     }
     try {
       await api.patch(`/api/farmer/interests/${interestId}`, { status });
-      showToast(`Request ${status}.`);
+      showToast(localizeStatus(status, language));
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
+
+  if (!user) {
+    return (
+      <div className="space-y-5">
+        <FarmerSubpageHeader title={t("myStock")} subtitle={t("myStockSub")} />
+        <GuestSignInPrompt />
+      </div>
+    );
+  }
 
   if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadData} />;
@@ -119,80 +134,89 @@ export default function MyStockPage() {
     <div className="space-y-6">
       <SaveAccountModal open={showSaveModal} onClose={() => setShowSaveModal(false)} onSaved={loadData} />
 
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35]">{t.myStock}</h2>
-        <p className="text-xs text-slate-600 mt-0.5">{t.noSocialFeedNotice}</p>
-      </div>
+      <FarmerSubpageHeader title={t("myStock")} subtitle={t("myStockSub")} />
 
       <Card className="p-5">
-        <h3 className="text-sm font-bold text-[#174D35] mb-3 flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Add Ready Harvest Stock / அறுவடை சரக்கு சேர்க்க
+        <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-200 mb-3 flex items-center gap-2">
+          <Plus className="w-4 h-4" /> {t("addListingBtn")}
         </h3>
         <form onSubmit={handleCreate} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Crop / பயிர்</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("chooseCropLabel")}
+            </label>
             <select
               value={form.crop_id}
               onChange={(e) => setForm({ ...form, crop_id: e.target.value })}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
             >
               {crops.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} {c.name_ta ? `(${c.name_ta})` : ""} — {c.variety}
+                  {localizeCropName(c, language)}
                 </option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Quantity (kg) • {((Number(form.quantity_kg) || 0) / 100).toFixed(1)} qtl
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("quantityKgLabel")}
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, quantity_kg: Math.max(50, Number(f.quantity_kg) - 50) }))}
+                className="min-w-[44px] min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold text-xs"
+              >
+                -50
+              </button>
+              <span className="flex-1 text-center font-extrabold text-sm">
+                {form.quantity_kg} {t("kgUnit")}
+              </span>
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, quantity_kg: Number(f.quantity_kg) + 50 }))}
+                className="min-w-[44px] min-h-[48px] rounded-xl bg-[#E8F3EA] text-[#174D35] font-extrabold text-xs"
+              >
+                +50
+              </button>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("perKgUnit")}
             </label>
             <input
               type="number"
-              min={10}
-              required
-              value={form.quantity_kg}
-              onChange={(e) => setForm({ ...form, quantity_kg: e.target.value })}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold"
+              min={1}
+              value={form.expected_price_per_kg}
+              onChange={(e) => setForm({ ...form, expected_price_per_kg: e.target.value })}
+              placeholder="29"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Expected ₹/qtl (Optional)
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("daysLabel")}
             </label>
-            <input
-              type="number"
-              min={100}
-              value={form.expected_price_per_quintal}
-              onChange={(e) => setForm({ ...form, expected_price_per_quintal: e.target.value })}
-              placeholder="e.g. 2900"
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Ready Date</label>
             <input
               type="date"
               required
               value={form.ready_date}
               onChange={(e) => setForm({ ...form, ready_date: e.target.value })}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 dark:bg-slate-800 text-sm"
             />
           </div>
           <button
             type="submit"
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#238653] text-white text-sm font-bold hover:bg-[#174D35]"
+            className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#238653] text-white text-sm font-extrabold hover:bg-[#174D35]"
           >
-            Save Stock
+            {t("save")}
           </button>
         </form>
       </Card>
 
       {stocks.length === 0 ? (
-        <EmptyState
-          title="No harvest stock added yet"
-          description="Enter your ready crop quantity above to immediately rank verified buyers by estimated net return."
-        />
+        <EmptyState title={t("myStock")} description={t("noSocialFeedNotice")} />
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {stocks.map((st) => (
@@ -200,43 +224,42 @@ export default function MyStockPage() {
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2.5 rounded-xl bg-[#E8F3EA] text-[#238653]">
-                      <Package className="w-5 h-5" />
-                    </div>
+                    <span className="text-3xl leading-none" aria-hidden="true">
+                      {cropEmoji(st.crop_name)}
+                    </span>
                     <div>
-                      <h4 className="font-bold text-base text-[#1D2B24]">
-                        {st.crop_name} {st.crop_name_ta ? `(${st.crop_name_ta})` : ""}
+                      <h4 className="font-extrabold text-base text-[#1D2B24] dark:text-white">
+                        {localizeCropName({ name: st.crop_name, name_ta: st.crop_name_ta }, language)}
                       </h4>
-                      <p className="text-xs text-slate-500">{st.variety}</p>
+                      <p className="text-xs font-bold text-[#174D35] dark:text-emerald-300">
+                        {st.quantity_kg} {t("kgUnit")}
+                      </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleDelete(st.id)}
-                    className="p-2 rounded-xl text-red-600 hover:bg-red-50"
-                    title="Delete stock"
+                    className="min-w-[44px] min-h-[44px] rounded-xl text-red-600 hover:bg-red-50 flex items-center justify-center"
+                    aria-label={t("deleteBtn")}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="mt-3 p-3 rounded-xl bg-[#F6F8F5] text-xs space-y-1">
-                  <p>
-                    Quantity: <strong className="text-sm text-[#174D35]">{st.quantity_kg} kg</strong> ({st.quantity_quintals} qtl)
-                  </p>
-                  <p>Ready Date: {formatDate(st.ready_date)}</p>
+                <div className="mt-3 p-3 rounded-xl bg-[#F6F8F5] dark:bg-slate-800 text-xs space-y-1">
+                  <p>{formatDate(st.ready_date, language)}</p>
                   {st.expected_price_per_quintal && (
-                    <p>Expected: {formatINR(st.expected_price_per_quintal)}/qtl</p>
+                    <p className="font-bold">{formatPerKg(st.expected_price_per_quintal, language)}</p>
                   )}
                 </div>
               </div>
 
               <Link
                 to={`/farmer/best-buyers?stock_id=${st.id}`}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#E7A83E] text-[#1D2B24] font-extrabold text-sm hover:bg-amber-400 flex items-center justify-center gap-2"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#E7A83E] text-[#1D2B24] font-extrabold text-sm hover:bg-amber-400 flex items-center justify-center gap-2"
               >
                 <Store className="w-4 h-4" />
-                <span>{t.bestBuyers}</span>
+                <span>{t("bestBuyers")}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </Card>
@@ -246,19 +269,22 @@ export default function MyStockPage() {
 
       {interests.length > 0 && (
         <Card className="p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[#174D35]">Buyer Interest &amp; Contact Handoff</h3>
-          <div className="divide-y divide-slate-100">
+          <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-200">{t("bestBuyers")}</h3>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {interests.map((it) => {
-              const cleanWa = (it.counterparty_phone || "").replace(/\D/g, "");
+              const cleanWa = (it.counterparty_phone || it.dealer_phone || "").replace(/\D/g, "");
+              const phone = it.counterparty_phone || it.dealer_phone;
               return (
                 <div key={it.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <p className="font-bold text-sm text-[#1D2B24]">
-                      {it.dealer_business_name} ({it.mandi_name})
+                    <p className="font-bold text-sm text-[#1D2B24] dark:text-white">
+                      {it.dealer_business_name} ({localizeMandiName(it.mandi_name, language)})
                     </p>
-                    <p className="text-xs text-slate-600">
-                      {it.crop_name} • {it.quantity_kg} kg • Status:{" "}
-                      <span className="font-bold uppercase text-[#174D35]">{it.status}</span>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {localizeCropName(it.crop_name, language)} • {it.quantity_kg} {t("kgUnit")} •{" "}
+                      <span className="font-bold text-[#174D35] dark:text-emerald-300">
+                        {localizeStatus(it.status, language)}
+                      </span>
                     </p>
                   </div>
 
@@ -268,35 +294,35 @@ export default function MyStockPage() {
                         <button
                           type="button"
                           onClick={() => respondInterest(it.id, "accepted")}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-[#238653] text-white text-xs font-bold flex items-center gap-1"
+                          className="min-h-[44px] px-4 rounded-xl bg-[#238653] text-white text-xs font-bold flex items-center gap-1"
                         >
-                          <CheckCircle2 className="w-4 h-4" /> Accept
+                          <CheckCircle2 className="w-4 h-4" /> {t("yesAccept")}
                         </button>
                         <button
                           type="button"
                           onClick={() => respondInterest(it.id, "declined")}
-                          className="min-h-[40px] px-3.5 rounded-xl border border-red-200 text-red-700 text-xs font-bold flex items-center gap-1"
+                          className="min-h-[44px] px-4 rounded-xl border border-red-200 text-red-700 text-xs font-bold flex items-center gap-1"
                         >
-                          <XCircle className="w-4 h-4" /> Decline
+                          <XCircle className="w-4 h-4" /> {t("noDecline")}
                         </button>
                       </>
                     )}
 
-                    {it.status === "accepted" && it.counterparty_phone && (
+                    {it.status === "accepted" && phone && (
                       <>
                         <a
-                          href={`tel:${it.counterparty_phone}`}
-                          className="min-h-[40px] px-3.5 rounded-xl bg-[#174D35] text-white text-xs font-bold flex items-center gap-1.5"
+                          href={`tel:${phone}`}
+                          className="min-h-[44px] px-3.5 rounded-xl bg-[#174D35] text-white text-xs font-bold flex items-center gap-1.5"
                         >
-                          <PhoneCall className="w-4 h-4" /> {it.counterparty_phone}
+                          <PhoneCall className="w-4 h-4" /> {t("callDealer")}
                         </a>
                         <a
-                          href={`https://wa.me/${cleanWa}`}
+                          href={`https://wa.me/91${cleanWa.slice(-10)}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="min-h-[40px] px-3.5 rounded-xl bg-[#25D366] text-white text-xs font-bold flex items-center gap-1.5"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-[#25D366] text-white text-xs font-bold flex items-center gap-1.5"
                         >
-                          <MessageCircle className="w-4 h-4" /> WhatsApp
+                          <MessageCircle className="w-4 h-4" /> {t("whatsappDealer")}
                         </a>
                       </>
                     )}

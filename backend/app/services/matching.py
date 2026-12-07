@@ -30,6 +30,75 @@ def grade_matches(stock_grade: Optional[str], bid_grade: Optional[str]) -> bool:
     return GRADE_RANK.get(have, 2) >= GRADE_RANK.get(wanted, 1)
 
 
+def resolve_bid_price_for_grade(bid: BuyBid, stock_grade: Optional[str]) -> float:
+    """Return grade-specific bid price (price_a/b/c) when provided, else fall back to price_per_quintal."""
+    g = (stock_grade or "B").upper()
+    if g == "A" and getattr(bid, "price_a", None):
+        return round(float(bid.price_a), 2)
+    if g == "B" and getattr(bid, "price_b", None):
+        return round(float(bid.price_b), 2)
+    if g == "C" and getattr(bid, "price_c", None):
+        return round(float(bid.price_c), 2)
+    return round(float(bid.price_per_quintal), 2)
+
+
+def compute_farmer_grade_accuracy_label(db: Session, farmer_user_id: str, viewer_lang: str = "ta") -> str:
+    """
+    Compute hidden farmer grade-accuracy ratio from confirmed vs accepted downgrades
+    and expose ONLY a qualitative label to dealers (never raw score/numbers).
+    """
+    stock_ids = [s.id for s in db.query(FarmerStock.id).filter(FarmerStock.user_id == farmer_user_id).all()]
+    if not stock_ids:
+        return "புதிய விவசாயி" if viewer_lang == "ta" else "New farmer"
+
+    rows = (
+        db.query(Interest.quality_status)
+        .filter(
+            Interest.farmer_stock_id.in_(stock_ids),
+            Interest.quality_status.in_(["confirmed", "farmer_accepted"]),
+        )
+        .all()
+    )
+    if not rows:
+        return "புதிய விவசாயி" if viewer_lang == "ta" else "New farmer"
+
+    confirmed_count = sum(1 for (qs,) in rows if qs == "confirmed")
+    ratio = confirmed_count / len(rows)
+    if ratio >= 0.75:
+        return "வழக்கமாக சரியானது" if viewer_lang == "ta" else "Usually accurate"
+    if ratio >= 0.45:
+        return "பெரும்பாலும் சரியானது" if viewer_lang == "ta" else "Mostly accurate"
+    return "தரம் சரிபார்க்கவும்" if viewer_lang == "ta" else "Check grade carefully"
+
+
+def check_and_flag_excessive_dealer_downgrades(db: Session, dealer_id: str) -> bool:
+    """Flag dealer's active bids in Admin anomalies if dealer downgrades >= 60% across 3+ checks."""
+    checked = (
+        db.query(Interest.quality_status)
+        .filter(
+            Interest.dealer_id == dealer_id,
+            Interest.quality_status.in_(["confirmed", "downgraded", "farmer_accepted", "farmer_rejected"]),
+        )
+        .all()
+    )
+    total = len(checked)
+    if total < 3:
+        return False
+    downgraded = sum(1 for (qs,) in checked if qs in ("downgraded", "farmer_accepted", "farmer_rejected"))
+    if downgraded / total < 0.6:
+        return False
+
+    reason = f"High downgrade rate ({downgraded}/{total} lots downgraded)"
+    bids = db.query(BuyBid).filter(BuyBid.dealer_id == dealer_id, BuyBid.is_active.is_(True)).all()
+    flagged_any = False
+    for b in bids:
+        if not b.is_flagged:
+            b.is_flagged = True
+            b.flag_reason = reason
+            flagged_any = True
+    return flagged_any
+
+
 def assign_interest_token_and_notify(db: Session, interest: Interest) -> None:
     """Set sequential daily token_no, next morning IST slot (6-8 AM), and notify farmer via SMSProvider."""
     now_ist = datetime.utcnow() + timedelta(hours=5, minutes=30)
@@ -56,7 +125,11 @@ def assign_interest_token_and_notify(db: Session, interest: Interest) -> None:
     mandi_name = mandi.name if mandi else (dealer.business_name if dealer else "Mandi")
 
     if farmer_user and farmer_user.phone:
-        msg = f"ஏற்கப்பட்டது! {mandi_name}, {slot_date.isoformat()}, {slot_label}, டோக்கன் {interest.token_no}"
+        lang = (farmer_user.preferred_language or "ta").lower()
+        if lang == "en":
+            msg = f"Accepted! {mandi_name}, {slot_date.isoformat()}, {slot_label}, Token {interest.token_no}"
+        else:
+            msg = f"ஏற்கப்பட்டது! {mandi_name}, {slot_date.isoformat()}, {slot_label}, டோக்கன் {interest.token_no}"
         try:
             get_sms_provider().send_message(farmer_user.phone, msg)
         except Exception:
@@ -152,20 +225,21 @@ def compute_bid_net_return(
     qty_qtl = round(float(stock.quantity_kg) / 100.0, 2)
     distance_km, transport_per_qtl = resolve_transport_per_quintal(db, farmer_profile, mandi)
 
+    eff_price = resolve_bid_price_for_grade(bid, getattr(stock, "grade", "B"))
     shelf = db.query(CropShelfLife).filter(CropShelfLife.crop_id == crop.id).first()
     spoilage_rate = float(shelf.spoilage_rate_per_day) if shelf else 0.04
     # Transit handling fraction proportional to travel distance (0.25 day min per 100 km)
     transit_fraction_days = round(max(0.15, distance_km / 100.0), 3)
-    spoilage_per_qtl = round(bid.price_per_quintal * spoilage_rate * transit_fraction_days, 2)
+    spoilage_per_qtl = round(eff_price * spoilage_rate * transit_fraction_days, 2)
 
-    gross_total = round(bid.price_per_quintal * qty_qtl, 2)
+    gross_total = round(eff_price * qty_qtl, 2)
     transport_total = round(transport_per_qtl * qty_qtl, 2)
     spoilage_total = round(spoilage_per_qtl * qty_qtl, 2)
     net_total = round(gross_total - transport_total - spoilage_total, 2)
     net_per_qtl = round(net_total / qty_qtl, 2) if qty_qtl > 0 else 0.0
 
     ref_modal = get_latest_verified_modal_price(db, crop.id, mandi.id)
-    vs_market_per_qtl = round(bid.price_per_quintal - ref_modal, 2) if ref_modal is not None else None
+    vs_market_per_qtl = round(eff_price - ref_modal, 2) if ref_modal is not None else None
 
     hours_ago = max(0, int((datetime.utcnow() - bid.created_at).total_seconds() // 3600))
 
@@ -185,7 +259,7 @@ def compute_bid_net_return(
     }
 
 
-def serialize_interest(db: Session, interest: Interest, viewer_role: str) -> dict:
+def serialize_interest(db: Session, interest: Interest, viewer_role: str, viewer_lang: str = "ta") -> dict:
     stock = db.query(FarmerStock).filter(FarmerStock.id == interest.farmer_stock_id).first()
     farmer_user = db.query(Profile).filter(Profile.id == stock.user_id).first() if stock else None
     crop = db.query(Crop).filter(Crop.id == stock.crop_id).first() if stock else None
@@ -210,6 +284,22 @@ def serialize_interest(db: Session, interest: Interest, viewer_role: str) -> dic
         else (mask_farmer_name(farmer_user.full_name) if farmer_user else "Farmer")
     )
 
+    farmer_grade = getattr(stock, "grade", "B") if stock else "B"
+    eff_price = None
+    if getattr(interest, "final_price", None) is not None:
+        eff_price = float(interest.final_price)
+    elif bid:
+        eff_price = resolve_bid_price_for_grade(bid, farmer_grade)
+    elif stock and stock.expected_price_per_quintal is not None:
+        eff_price = float(stock.expected_price_per_quintal)
+
+    has_photo = bool(stock and getattr(stock, "photo_path", None))
+    accuracy_label = (
+        compute_farmer_grade_accuracy_label(db, farmer_user.id, viewer_lang)
+        if (viewer_role == "dealer" and farmer_user)
+        else None
+    )
+
     return {
         "id": interest.id,
         "farmer_stock_id": interest.farmer_stock_id,
@@ -217,15 +307,21 @@ def serialize_interest(db: Session, interest: Interest, viewer_role: str) -> dic
         "dealer_id": dealer_id,
         "initiator": interest.initiator,
         "status": interest.status,
+        "quality_status": getattr(interest, "quality_status", "pending") or "pending",
+        "final_grade": getattr(interest, "final_grade", None),
+        "final_price": getattr(interest, "final_price", None),
+        "final_price_per_kg": round(interest.final_price / 100.0, 2) if getattr(interest, "final_price", None) else None,
+        "downgrade_reason": getattr(interest, "downgrade_reason", None),
+        "farmer_grade": farmer_grade,
+        "farmer_grade_accuracy_label": accuracy_label,
+        "has_photo": has_photo,
+        "photo_url": f"/api/stock/{stock.id}/photo" if (has_photo and stock) else None,
+        "crop_id": crop.id if crop else None,
         "note": interest.note,
         "crop_name": crop.name if crop else "Crop",
         "crop_name_ta": crop.name_ta if crop else None,
         "quantity_kg": stock.quantity_kg if stock else 0.0,
-        "price_per_quintal": (
-            bid.price_per_quintal
-            if bid
-            else (stock.expected_price_per_quintal if stock else None)
-        ),
+        "price_per_quintal": eff_price,
         "mandi_name": mandi.name if mandi else None,
         "dealer_business_name": dealer.business_name if dealer else None,
         "farmer_display_name": farmer_display,

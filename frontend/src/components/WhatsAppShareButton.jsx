@@ -1,15 +1,17 @@
 import React from "react";
 import { Share2 } from "lucide-react";
+import { usePreferences } from "../context/PreferencesContext";
 
 export default function WhatsAppShareButton({
-  label = "Share on WhatsApp",
+  label,
   message,
   className = "",
 }) {
-  const shareUrl = typeof window !== "undefined" ? window.location.origin : "https://agriprice.in";
+  const { t } = usePreferences();
+  const shareUrl = typeof window !== "undefined" ? window.location.origin : "https://agri-c33a1.web.app";
   const text =
     message ||
-    `AgriPrice Guardian — இன்றைய மண்டி விலை & லாப ஆலோசனை / Mandi prices & Sell-or-Hold Advisor: ${shareUrl}`;
+    `${t("brand")} — ${t("homeTodayPricesTitle")}: ${shareUrl}`;
   const href = `https://wa.me/?text=${encodeURIComponent(text)}`;
 
   return (
@@ -20,7 +22,7 @@ export default function WhatsAppShareButton({
       className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#25D366] text-white font-bold text-sm hover:bg-[#1fb857] transition-colors ${className}`}
     >
       <Share2 className="w-4 h-4 shrink-0" />
-      <span>{label}</span>
+      <span>{label || t("shareOnWhatsapp")}</span>
     </a>
   );
 }

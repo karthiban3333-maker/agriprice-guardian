@@ -26,3 +26,7 @@ serviceAccountKey.json
 
 # Logs
 *.log
+
+# Deploy / runtime caches
+.firebase/
+backend/private_uploads/

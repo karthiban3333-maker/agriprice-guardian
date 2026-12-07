@@ -113,3 +113,5 @@ export function parseVoiceGrade(transcript = "") {
   if (clean.includes("சாதாரண") || clean.includes("grade c") || clean === "c") return "C";
   return null;
 }
+
+export const cropEmoji = getCropEmoji;

@@ -70,8 +70,11 @@ class Fast2SMSProvider(SMSProvider):
             },
             timeout=10.0,
         )
+        logger.info("[AgriPrice SMS:Fast2SMS OTP] status=%s body=%s", resp.status_code, resp.text[:500])
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:Fast2SMS OTP FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
         resp.raise_for_status()
-        return {"provider": "fast2sms", "delivered": True}
+        return {"provider": "fast2sms", "delivered": True, "response": resp.text[:300]}
 
     def send_message(self, phone: str, message: str) -> dict:
         if not settings.FAST2SMS_API_KEY:
@@ -83,8 +86,11 @@ class Fast2SMSProvider(SMSProvider):
             json={"route": "q", "message": message, "numbers": number},
             timeout=10.0,
         )
+        logger.info("[AgriPrice SMS:Fast2SMS Msg] status=%s body=%s", resp.status_code, resp.text[:500])
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:Fast2SMS Msg FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
         resp.raise_for_status()
-        return {"provider": "fast2sms", "delivered": True}
+        return {"provider": "fast2sms", "delivered": True, "response": resp.text[:300]}
 
 
 class MSG91Provider(SMSProvider):
@@ -105,14 +111,28 @@ class MSG91Provider(SMSProvider):
             json=payload,
             timeout=10.0,
         )
+        logger.info("[AgriPrice SMS:MSG91 OTP] status=%s body=%s", resp.status_code, resp.text[:500])
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:MSG91 OTP FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
         resp.raise_for_status()
-        return {"provider": "msg91", "delivered": True}
+        return {"provider": "msg91", "delivered": True, "response": resp.text[:300]}
 
     def send_message(self, phone: str, message: str) -> dict:
         if not settings.MSG91_AUTH_KEY:
             raise RuntimeError("MSG91_AUTH_KEY is not configured.")
-        logger.info("[AgriPrice SMS:MSG91] To %s: %s", phone, message)
-        return {"provider": "msg91", "delivered": True}
+        resp = httpx.post(
+            "https://control.msg91.com/api/v5/flow/",
+            headers={"authkey": settings.MSG91_AUTH_KEY, "Content-Type": "application/json"},
+            json={
+                "template_id": settings.MSG91_TEMPLATE_ID or "",
+                "recipients": [{"mobiles": phone.lstrip("+"), "message": message}],
+            },
+            timeout=10.0,
+        )
+        logger.info("[AgriPrice SMS:MSG91 Msg] To %s status=%s body=%s", phone, resp.status_code, resp.text[:500])
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:MSG91 Msg FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
+        return {"provider": "msg91", "delivered": resp.status_code < 400, "response": resp.text[:300]}
 
 
 def get_sms_provider() -> SMSProvider:

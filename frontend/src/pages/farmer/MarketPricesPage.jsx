@@ -1,222 +1,540 @@
-import React, { useEffect, useState } from "react";
-import { Search, ArrowUpDown } from "lucide-react";
-import api from "../../services/api";
-import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState, DataSourceBanner } from "../../components/UI";
-import FairPriceMeter from "../../components/FairPriceMeter";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Mic, MicOff, MapPin, TrendingUp, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import api, { getCachedData, setCachedData } from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
+import { usePreferences } from "../../context/PreferencesContext";
+import { parsePriceSearchVoiceQuery } from "../../services/voiceIntents";
+import { getErrorMessage } from "../../utils/format";
+import { cropEmoji } from "../../utils/farmerHelpers";
+import {
+  formatPerKg,
+  localizeCropName,
+  localizeMandiName,
+} from "../../utils/i18n";
+import { Card } from "../../components/UI";
+import FarmHeaderStrip from "../../components/FarmHeaderStrip";
+import LanguageToggleButton from "../../components/LanguageToggleButton";
+import { speakSentence } from "../../components/SpeakButton";
+
+const CACHE_KEY = "apg_cached_latest_prices";
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  if (
+    lat1 === null || lat1 === undefined ||
+    lng1 === null || lng1 === undefined ||
+    lat2 === null || lat2 === undefined ||
+    lng2 === null || lng2 === undefined
+  ) {
+    return null;
+  }
+  const toRad = (v) => (Number(v) * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
 
 export default function MarketPricesPage() {
-  const [prices, setPrices] = useState([]);
+  const { user } = useAuth();
+  const { language, t } = usePreferences();
+
+  const SpeechRecognition =
+    typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+  const speechSupported = Boolean(SpeechRecognition);
+
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
+  const [latestRows, setLatestRows] = useState([]);
+  const [compareMarkets, setCompareMarkets] = useState([]);
+  const [hasReturnAfterTransportCalc, setHasReturnAfterTransportCalc] = useState(false);
+
+  const [selectedCropId, setSelectedCropId] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState("highest"); // highest | nearby
+  const [showAll, setShowAll] = useState(false);
+
   const [loading, setLoading] = useState(true);
+  const [fromCache, setFromCache] = useState(false);
   const [error, setError] = useState("");
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
 
-  const [search, setSearch] = useState("");
-  const [cropId, setCropId] = useState("");
-  const [district, setDistrict] = useState("");
-  const [mandiId, setMandiId] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [sortBy, setSortBy] = useState("date");
-  const [sortOrder, setSortOrder] = useState("desc");
+  const farmerLat = user?.latitude ?? 11.0168;
+  const farmerLng = user?.longitude ?? 76.9558;
 
-  useEffect(() => {
-    Promise.all([api.get("/api/crops"), api.get("/api/mandis")]).then(([cRes, mRes]) => {
-      setCrops(cRes.data);
-      setMandis(mRes.data);
-    });
-  }, []);
-
-  const fetchPrices = async () => {
+  const loadBaseData = async () => {
     setLoading(true);
     setError("");
+    setFromCache(false);
     try {
-      const res = await api.get("/api/prices/latest", {
-        params: {
-          search: search || undefined,
-          crop_id: cropId || undefined,
-          district: district || undefined,
-          mandi_id: mandiId || undefined,
-          from_date: fromDate || undefined,
-          sort_by: sortBy,
-          sort_order: sortOrder,
-          limit: 120,
-        },
+      const [cRes, mRes, pRes] = await Promise.all([
+        api.get("/api/crops"),
+        api.get("/api/mandis"),
+        api.get("/api/prices/latest", { params: { limit: 100 } }),
+      ]);
+      setCrops(cRes.data || []);
+      setMandis(mRes.data || []);
+      setLatestRows(pRes.data || []);
+      setCachedData(CACHE_KEY, {
+        crops: cRes.data || [],
+        mandis: mRes.data || [],
+        rows: pRes.data || [],
       });
-      setPrices(res.data);
     } catch (err) {
-      setError(getErrorMessage(err));
+      const cached = getCachedData(CACHE_KEY);
+      if (cached) {
+        setCrops(cached.crops || []);
+        setMandis(cached.mandis || []);
+        setLatestRows(cached.rows || []);
+        setFromCache(true);
+      } else {
+        setError(getErrorMessage(err, language));
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchPrices();
-  }, [cropId, district, mandiId, fromDate, sortBy, sortOrder]);
+    loadBaseData();
+  }, []);
 
-  const districts = [...new Set(mandis.map((m) => m.district))];
+  // Fetch transport-adjusted return comparison whenever a single crop is selected
+  useEffect(() => {
+    if (!selectedCropId) {
+      setCompareMarkets([]);
+      setHasReturnAfterTransportCalc(false);
+      return;
+    }
+    let active = true;
+    api
+      .get("/api/prices/compare", {
+        params: {
+          crop_id: selectedCropId,
+          quantity: 5,
+          farmer_lat: farmerLat,
+          farmer_lng: farmerLng,
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        const markets = res.data?.markets || [];
+        setCompareMarkets(markets);
+        setHasReturnAfterTransportCalc(
+          markets.some((m) => m.net_return_per_quintal !== undefined && m.net_return_per_quintal !== null)
+        );
+      })
+      .catch(() => {
+        if (!active) return;
+        setCompareMarkets([]);
+        setHasReturnAfterTransportCalc(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCropId, farmerLat, farmerLng]);
 
-  const badgeForCategory = (cat) => {
-    if (cat === "official") return "bg-[#E8F3EA] text-[#174D35]";
-    if (cat === "recent") return "bg-emerald-50 text-emerald-700";
-    if (cat === "historical") return "bg-slate-100 text-slate-600";
-    return "bg-amber-50 text-amber-800";
+  const mandiCoordMap = useMemo(() => {
+    const map = {};
+    for (const m of mandis) {
+      map[m.id] = m;
+    }
+    return map;
+  }, [mandis]);
+
+  const activeCropObj = useMemo(
+    () => crops.find((c) => c.id === selectedCropId) || null,
+    [crops, selectedCropId]
+  );
+
+  const normalizedRows = useMemo(() => {
+    // Prefer /api/prices/compare data when a specific crop chip is active and returned results
+    if (selectedCropId && compareMarkets.length > 0) {
+      return compareMarkets.map((m) => ({
+        id: `${selectedCropId}-${m.mandi_id}`,
+        crop_id: selectedCropId,
+        crop_name: activeCropObj?.name || "",
+        crop_name_ta: activeCropObj?.name_ta || "",
+        mandi_id: m.mandi_id,
+        mandi_name: m.mandi_name,
+        district: m.district,
+        modal_price: m.modal_price,
+        net_return_per_quintal: m.net_return_per_quintal,
+        distance_km: m.straight_line_distance_km,
+        fromTransportCalc: true,
+      }));
+    }
+
+    return latestRows
+      .filter((r) => !selectedCropId || r.crop_id === selectedCropId)
+      .map((r) => {
+        const mInfo = mandiCoordMap[r.mandi_id];
+        const dist = mInfo
+          ? haversineKm(farmerLat, farmerLng, mInfo.latitude, mInfo.longitude)
+          : null;
+        return {
+          id: r.id || `${r.crop_id}-${r.mandi_id}`,
+          crop_id: r.crop_id,
+          crop_name: r.crop_name,
+          crop_name_ta: r.crop_name_ta,
+          mandi_id: r.mandi_id,
+          mandi_name: r.mandi_name,
+          district: r.district,
+          modal_price: r.modal_price,
+          net_return_per_quintal: null,
+          distance_km: dist,
+          fromTransportCalc: false,
+        };
+      });
+  }, [selectedCropId, compareMarkets, activeCropObj, latestRows, mandiCoordMap, farmerLat, farmerLng]);
+
+  const displayRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = normalizedRows.filter((r) => {
+      if (!q) return true;
+      const cropEn = (r.crop_name || "").toLowerCase();
+      const cropTa = (r.crop_name_ta || "").toLowerCase();
+      const mandiEn = (r.mandi_name || "").toLowerCase();
+      const mandiTa = localizeMandiName(r.mandi_name, "ta").toLowerCase();
+      const dist = (r.district || "").toLowerCase();
+      return (
+        cropEn.includes(q) ||
+        cropTa.includes(q) ||
+        mandiEn.includes(q) ||
+        mandiTa.includes(q) ||
+        dist.includes(q)
+      );
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (sortBy === "nearby") {
+        const da = a.distance_km ?? 99999;
+        const db = b.distance_km ?? 99999;
+        return da - db;
+      }
+      if (a.fromTransportCalc && b.fromTransportCalc) {
+        return Number(b.net_return_per_quintal || 0) - Number(a.net_return_per_quintal || 0);
+      }
+      return Number(b.modal_price || 0) - Number(a.modal_price || 0);
+    });
+
+    return sorted;
+  }, [normalizedRows, searchQuery, sortBy]);
+
+  const speakTopResult = (nextCropId, nextSort, nextSearchText) => {
+    // Compute immediately on current latestRows/crops so feedback is deterministic and crisp
+    const q = (nextSearchText || "").trim().toLowerCase();
+    const candidates = latestRows
+      .filter((r) => {
+        if (nextCropId && r.crop_id !== nextCropId) return false;
+        if (q) {
+          return (
+            (r.crop_name || "").toLowerCase().includes(q) ||
+            (r.crop_name_ta || "").toLowerCase().includes(q) ||
+            (r.mandi_name || "").toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .map((r) => {
+        const mInfo = mandiCoordMap[r.mandi_id];
+        return {
+          ...r,
+          distance_km: mInfo ? haversineKm(farmerLat, farmerLng, mInfo.latitude, mInfo.longitude) : 99999,
+        };
+      })
+      .sort((a, b) =>
+        nextSort === "nearby"
+          ? a.distance_km - b.distance_km
+          : Number(b.modal_price || 0) - Number(a.modal_price || 0)
+      );
+
+    if (candidates.length === 0) {
+      speakSentence(t("pricesVoiceNoMatch"), language);
+      return;
+    }
+
+    const top = candidates[0];
+    const perKg = Math.round(Number(top.modal_price || 0) / 100);
+    const spoken = t("pricesVoiceResultSpoken", {
+      crop: localizeCropName({ name: top.crop_name, name_ta: top.crop_name_ta }, language),
+      mandi: localizeMandiName(top.mandi_name, language),
+      price: perKg,
+    });
+    speakSentence(spoken, language);
   };
 
+  const toggleVoiceSearch = () => {
+    if (!speechSupported) return;
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const rec = new SpeechRecognition();
+    rec.lang = language === "en" ? "en-IN" : "ta-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onstart = () => setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript || "";
+      if (!transcript) return;
+      const parsed = parsePriceSearchVoiceQuery(transcript, crops);
+      const nextCropId = parsed.matchedCrop ? parsed.matchedCrop.id : selectedCropId;
+      const nextSort = parsed.sortBy || sortBy;
+      const nextSearch = parsed.matchedCrop ? "" : parsed.searchText;
+      if (parsed.matchedCrop) {
+        setSelectedCropId(parsed.matchedCrop.id);
+        setSearchQuery("");
+      } else {
+        setSearchQuery(parsed.searchText);
+      }
+      if (parsed.sortBy) {
+        setSortBy(parsed.sortBy);
+      }
+      setShowAll(false);
+      speakTopResult(nextCropId, nextSort, nextSearch);
+    };
+    recognitionRef.current = rec;
+    rec.start();
+  };
+
+  const visibleRows = showAll ? displayRows : displayRows.slice(0, 3);
+  const remainingCount = Math.max(0, displayRows.length - 3);
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35]">Market Prices (Normalized to INR / Quintal)</h2>
-        <p className="text-xs text-slate-600 mt-0.5">
-          Verified wholesale prices distinguishing official, recent, historical, and demonstration data.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <FarmHeaderStrip
+        photoKey="prices"
+        title={t("pricesHeaderTitle")}
+        subtitle={t("pricesHeaderSub")}
+        speakText={`${t("pricesHeaderTitle")}. ${t("pricesHeaderSub")}`}
+        showBack
+        backTo="/farmer"
+        rightActions={<LanguageToggleButton variant="dark" />}
+      />
 
-      <DataSourceBanner />
-
-      <Card className="p-4 space-y-3">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          <div className="lg:col-span-2 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && fetchPrices()}
-              placeholder="Search crop, mandi, variety..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-          </div>
-          <select
-            value={cropId}
-            onChange={(e) => setCropId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-          >
-            <option value="">All Crops</option>
-            {crops.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-          <select
-            value={district}
-            onChange={(e) => setDistrict(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-          >
-            <option value="">All Districts</option>
-            {districts.map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
-          <select
-            value={mandiId}
-            onChange={(e) => setMandiId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-          >
-            <option value="">All Mandis</option>
-            {mandis.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-2 text-xs">
-            <button
-              onClick={() => {
-                setSortBy("date");
-                setSortOrder(sortOrder === "desc" ? "asc" : "desc");
-              }}
-              className={`px-3 py-1.5 rounded-lg border flex items-center gap-1 font-medium ${
-                sortBy === "date" ? "bg-[#E8F3EA] border-[#238653] text-[#174D35]" : "border-slate-200"
-              }`}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" /> Sort by Date ({sortBy === "date" ? sortOrder : "desc"})
-            </button>
-            <button
-              onClick={() => {
-                setSortBy("price");
-                setSortOrder(sortOrder === "desc" ? "asc" : "desc");
-              }}
-              className={`px-3 py-1.5 rounded-lg border flex items-center gap-1 font-medium ${
-                sortBy === "price" ? "bg-[#E8F3EA] border-[#238653] text-[#174D35]" : "border-slate-200"
-              }`}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" /> Sort by Modal Price ({sortBy === "price" ? sortOrder : "desc"})
-            </button>
-          </div>
+      {fromCache && (
+        <div className="px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-bold flex items-center justify-between gap-2">
+          <span>
+            <span className="inline-block px-2 py-0.5 rounded-lg bg-[#E7A83E] text-[#1D2B24] mr-2">
+              {t("cachedPriceBadge")}
+            </span>
+            {t("cachedNotice")}
+          </span>
           <button
-            onClick={fetchPrices}
-            className="px-4 py-1.5 rounded-lg bg-[#238653] text-white text-xs font-semibold hover:bg-[#174D35]"
+            type="button"
+            onClick={loadBaseData}
+            className="px-3 py-1.5 rounded-xl bg-[#174D35] text-white text-xs font-bold shrink-0"
           >
-            Apply Search
+            {t("retry")}
           </button>
         </div>
-      </Card>
+      )}
 
-      {cropId && <FairPriceMeter cropId={cropId} mandiId={mandiId} />}
+      {/* Search bar + round Mic button at right end (hidden if unsupported) */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setShowAll(false);
+            }}
+            placeholder={t("pricesSearchPlaceholder")}
+            className="w-full min-h-[56px] pl-11 pr-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-900/15 dark:border-slate-700 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#238653]"
+          />
+        </div>
+        {speechSupported && (
+          <button
+            type="button"
+            onClick={toggleVoiceSearch}
+            aria-label={t("voiceHelpAria")}
+            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 shadow-sm transition-colors ${
+              listening
+                ? "bg-red-600 text-white"
+                : "bg-[#174D35] hover:bg-[#238653] text-[#E7A83E]"
+            }`}
+          >
+            {listening ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+          </button>
+        )}
+      </div>
 
+      {listening && (
+        <p className="text-xs font-bold text-red-600 px-1">{t("pricesMicListening")}</p>
+      )}
+
+      {/* Crop Chips */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedCropId("");
+            setShowAll(false);
+          }}
+          className={`min-h-[48px] px-4 rounded-2xl text-xs sm:text-sm font-extrabold whitespace-nowrap border transition-colors ${
+            !selectedCropId
+              ? "bg-[#174D35] text-white border-[#174D35]"
+              : "bg-white dark:bg-slate-900 text-[#1D2B24] dark:text-slate-200 border-slate-200 dark:border-slate-700"
+          }`}
+        >
+          {t("pricesAllCrops")}
+        </button>
+        {crops.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => {
+              setSelectedCropId(c.id);
+              setShowAll(false);
+            }}
+            className={`min-h-[48px] px-4 rounded-2xl text-xs sm:text-sm font-extrabold whitespace-nowrap border inline-flex items-center gap-1.5 transition-colors ${
+              selectedCropId === c.id
+                ? "bg-[#174D35] text-white border-[#174D35]"
+                : "bg-white dark:bg-slate-900 text-[#1D2B24] dark:text-slate-200 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <span aria-hidden="true">{cropEmoji(c.name)}</span>
+            <span>{localizeCropName(c, language)}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Two Big Sort Buttons */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setSortBy("highest")}
+          className={`min-h-[56px] px-3 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 border-2 transition-colors ${
+            sortBy === "highest"
+              ? "bg-[#E7A83E] text-[#1D2B24] border-[#E7A83E]"
+              : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700"
+          }`}
+        >
+          <TrendingUp className="w-5 h-5 shrink-0" />
+          <span>{t("pricesSortHighest")}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSortBy("nearby")}
+          className={`min-h-[56px] px-3 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 border-2 transition-colors ${
+            sortBy === "nearby"
+              ? "bg-[#174D35] text-white border-[#174D35]"
+              : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700"
+          }`}
+        >
+          <MapPin className="w-5 h-5 shrink-0" />
+          <span>{t("pricesSortNearby")}</span>
+        </button>
+      </div>
+
+      {/* Results List */}
       {loading ? (
-        <LoadingState />
+        <div className="space-y-3 animate-pulse">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800" />
+          ))}
+        </div>
       ) : error ? (
-        <ErrorState message={error} onRetry={fetchPrices} />
-      ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-[#F6F8F5] text-slate-600 text-xs uppercase">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Crop / Variety</th>
-                  <th className="px-4 py-3 font-semibold">Mandi / District</th>
-                  <th className="px-4 py-3 font-semibold">Min / Max (₹/qtl)</th>
-                  <th className="px-4 py-3 font-semibold">Modal Price</th>
-                  <th className="px-4 py-3 font-semibold">Arrivals (qtl)</th>
-                  <th className="px-4 py-3 font-semibold">Price Date</th>
-                  <th className="px-4 py-3 font-semibold">Source &amp; Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {prices.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#F6F8F5]/60">
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-[#1D2B24]">{p.crop_name}</p>
-                      <p className="text-xs text-slate-500">{p.variety}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-[#1D2B24]">{p.mandi_name}</p>
-                      <p className="text-xs text-slate-500">{p.district}, {p.state}</p>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {formatINR(p.min_price)} – {formatINR(p.max_price)}
-                    </td>
-                    <td className="px-4 py-3 font-bold text-[#174D35] text-base">
-                      {formatINR(p.modal_price)}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600">
-                      {p.arrival_quantity !== null ? p.arrival_quantity : "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium">{formatDate(p.price_date)}</p>
-                      <p className="text-[10px] text-slate-400">Fetched {formatDate(p.fetched_at)}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${badgeForCategory(p.data_category)}`}>
-                        {p.data_category} • {p.verification_status}
-                      </span>
-                      <p className="text-[11px] text-slate-500 mt-1">{p.source}</p>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <Card className="p-6 text-center space-y-3 border-red-200 bg-red-50/40">
+          <p className="text-sm font-semibold text-red-800">{error}</p>
+          <button
+            type="button"
+            onClick={loadBaseData}
+            className="min-h-[52px] px-5 rounded-2xl bg-[#174D35] text-white text-sm font-extrabold inline-flex items-center gap-2"
+          >
+            <RefreshCw className="w-4 h-4" /> {t("retry")}
+          </button>
         </Card>
+      ) : displayRows.length === 0 ? (
+        <Card className="p-6 text-center text-sm font-semibold text-slate-600">
+          {t("pricesNoResults")}
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {visibleRows.map((row, idx) => {
+            const isTopBest = idx === 0;
+            const showProfitBadge =
+              isTopBest && hasReturnAfterTransportCalc && row.fromTransportCalc && sortBy === "highest";
+
+            return (
+              <Card
+                key={row.id}
+                className={`p-4 space-y-2 ${
+                  isTopBest
+                    ? "bg-[#E8F3EA] dark:bg-emerald-950/60 border-2 border-[#238653] shadow-md"
+                    : "bg-white dark:bg-slate-900 border border-emerald-900/10"
+                }`}
+              >
+                {isTopBest && (
+                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#174D35] text-[#E7A83E] text-xs font-extrabold">
+                    {showProfitBadge ? t("pricesBestProfitBadge") : t("pricesHighestBadge")}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-3xl leading-none shrink-0" aria-hidden="true">
+                      {cropEmoji(row.crop_name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-base sm:text-lg font-extrabold text-[#1D2B24] dark:text-white truncate">
+                        {localizeMandiName(row.mandi_name, language)}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                        {localizeCropName({ name: row.crop_name, name_ta: row.crop_name_ta }, language)}
+                        {" • "}
+                        {row.distance_km !== null && row.distance_km !== undefined
+                          ? t("kmAway", { km: row.distance_km })
+                          : t("pricesDistanceUnknown")}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`font-extrabold leading-none ${
+                        isTopBest
+                          ? "text-2xl sm:text-3xl text-[#174D35] dark:text-emerald-200"
+                          : "text-xl sm:text-2xl text-[#238653] dark:text-emerald-300"
+                      }`}
+                    >
+                      {formatPerKg(row.modal_price, language)}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+
+          {remainingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="w-full min-h-[56px] rounded-2xl bg-white dark:bg-slate-900 border-2 border-[#174D35]/20 text-[#174D35] dark:text-emerald-200 font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#E8F3EA]"
+            >
+              {showAll ? (
+                <>
+                  <ChevronUp className="w-5 h-5" />
+                  <span>{t("showLess")}</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-5 h-5" />
+                  <span>{t("pricesMoreCount", { count: remainingCount })}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

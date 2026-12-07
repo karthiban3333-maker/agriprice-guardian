@@ -4,15 +4,18 @@ import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useOffline } from "../../context/OfflineContext";
-import { getT } from "../../utils/i18n";
+import { usePreferences } from "../../context/PreferencesContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { localizeCropName, localizeDistrict, localizeMandiName } from "../../utils/i18n";
 import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
+import GuestSignInPrompt from "../../components/GuestSignInPrompt";
 
 export default function SharedTransportPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const { isOnline } = useOffline();
-  const t = getT(user?.preferred_language);
+  const { language, t } = usePreferences();
 
   const [pools, setPools] = useState([]);
   const [crops, setCrops] = useState([]);
@@ -31,6 +34,10 @@ export default function SharedTransportPage() {
   });
 
   const loadData = async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -53,7 +60,7 @@ export default function SharedTransportPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [user?.id]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -102,19 +109,24 @@ export default function SharedTransportPage() {
     }
   };
 
+  if (!user) {
+    return (
+      <div className="space-y-5">
+        <FarmerSubpageHeader title={t("sharedTransport")} subtitle={t("sharedTransportSub")} />
+        <GuestSignInPrompt />
+      </div>
+    );
+  }
+
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={loadData} />;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35] dark:text-emerald-300 flex items-center gap-2">
-          <Truck className="w-5 h-5 text-[#238653]" /> {t.sharedTransport} — {user?.district}
-        </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-          Coordinate shared transport with nearby farmers in your district to split estimated truck charges per quintal.
-        </p>
-      </div>
+      <FarmerSubpageHeader
+        title={`${t("sharedTransport")} — ${localizeDistrict(user?.district || "Coimbatore", language)}`}
+        subtitle={t("sharedTransportSub")}
+      />
 
       <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900">
         <ShieldAlert className="w-4 h-4 text-[#E7A83E] shrink-0" />
@@ -136,19 +148,19 @@ export default function SharedTransportPage() {
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700"
             >
               {crops.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{localizeCropName(c, language)}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Target Mandi</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">{t("chooseMandiLabel")}</label>
             <select
               value={form.mandi_id}
               onChange={(e) => setForm({ ...form, mandi_id: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white dark:bg-slate-800 dark:border-slate-700"
             >
               {mandis.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
+                <option key={m.id} value={m.id}>{localizeMandiName(m.name, language)}</option>
               ))}
             </select>
           </div>

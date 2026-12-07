@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+from typing import Optional
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc
 
@@ -40,11 +41,11 @@ def _quick_crop_advice(db: Session, crop: Crop, best_market: dict, est_transport
         )
         if len(hist_rows) < 5:
             return {
-                "advice_action": "SELL_NOW",
+                "advice_action": None,
                 "advice_hold_days": 0,
                 "advice_uplift_per_kg": 0,
-                "advice_text_ta": "இன்றே விற்கவும்",
-                "advice_text_en": "Best to sell today",
+                "advice_text_ta": None,
+                "advice_text_en": None,
             }
 
         qty_qtl = 5.0
@@ -71,9 +72,16 @@ def _quick_crop_advice(db: Session, crop: Crop, best_market: dict, est_transport
             mandi_id=best_market["mandi_id"],
             horizon_days=shelf_days,
         )
+        if not fc_res.get("can_forecast") or not fc_res.get("forecasts"):
+            return {
+                "advice_action": None,
+                "advice_hold_days": 0,
+                "advice_uplift_per_kg": 0,
+                "advice_text_ta": None,
+                "advice_text_en": None,
+            }
         best_hold = None
-        if fc_res.get("can_forecast") and fc_res.get("forecasts"):
-            for idx, fc in enumerate(fc_res["forecasts"]):
+        for idx, fc in enumerate(fc_res["forecasts"]):
                 h = idx + 1
                 neth = compute_horizon_net(
                     quantity=qty_qtl,
@@ -110,33 +118,15 @@ def _quick_crop_advice(db: Session, crop: Crop, best_market: dict, est_transport
         }
     except Exception:
         return {
-            "advice_action": "SELL_NOW",
+            "advice_action": None,
             "advice_hold_days": 0,
             "advice_uplift_per_kg": 0,
-            "advice_text_ta": "இன்றே விற்கவும்",
-            "advice_text_en": "Sell today",
+            "advice_text_ta": None,
+            "advice_text_en": None,
         }
 
 
-@router.get("/overview")
-def get_farmer_overview(
-    current_user: Profile = Depends(require_farmer),
-    db: Session = Depends(get_db),
-):
-    lat = current_user.latitude or 11.0168
-    lng = current_user.longitude or 76.9558
-
-    farmer_crops = (
-        db.query(FarmerCrop, Crop)
-        .join(Crop, FarmerCrop.crop_id == Crop.id)
-        .filter(FarmerCrop.user_id == current_user.id)
-        .all()
-    )
-
-    selected_crops_data = []
-    latest_crop_prices = []
-    opportunity_cards = []
-
+def _build_crop_price_cards(db: Session, lat: float, lng: float, crop_pairs):
     active_mandis = db.query(Mandi).filter(Mandi.is_active.is_(True)).all()
     nearby_mandis = []
     for m in active_mandis:
@@ -145,14 +135,10 @@ def get_farmer_overview(
             nearby_mandis.append((m, dist))
     nearby_mandis.sort(key=lambda x: x[1])
 
+    selected_crops_data = []
+    latest_crop_prices = []
+    opportunity_cards = []
     best_overall_market = None
-
-    # For guests / farmers with no saved crops yet, preview default active crops so Home shows prices immediately
-    if farmer_crops:
-        crop_pairs = [(fc.id, fc.expected_quantity, crop) for fc, crop in farmer_crops]
-    else:
-        default_crops = db.query(Crop).filter(Crop.is_active.is_(True)).order_by(Crop.name.asc()).limit(6).all()
-        crop_pairs = [(None, 5.0, crop) for crop in default_crops]
 
     for fc_id, expected_qty, crop in crop_pairs:
         if fc_id:
@@ -167,7 +153,6 @@ def get_farmer_overview(
                 }
             )
 
-        # Find best net-return market for this crop
         crop_markets = []
         for m, dist in nearby_mandis:
             latest_mp = (
@@ -230,6 +215,47 @@ def get_farmer_overview(
             )
             if best_overall_market is None or best_for_crop["estimated_net_return"] > best_overall_market["estimated_net_return"]:
                 best_overall_market = best_for_crop
+
+    return nearby_mandis, selected_crops_data, latest_crop_prices, opportunity_cards, best_overall_market
+
+
+@router.get("/public-prices")
+def get_public_overview_prices(
+    lat: float = Query(11.0168),
+    lng: float = Query(76.9558),
+    db: Session = Depends(get_db),
+):
+    """Public unauthenticated prices endpoint (no personal data) for instant guest viewing."""
+    default_crops = db.query(Crop).filter(Crop.is_active.is_(True)).order_by(Crop.name.asc()).limit(6).all()
+    crop_pairs = [(None, 5.0, crop) for crop in default_crops]
+    _, _, latest_crop_prices, _, _ = _build_crop_price_cards(db, lat, lng, crop_pairs)
+    return {"latest_crop_prices": latest_crop_prices}
+
+
+@router.get("/overview")
+def get_farmer_overview(
+    current_user: Profile = Depends(require_farmer),
+    db: Session = Depends(get_db),
+):
+    lat = current_user.latitude or 11.0168
+    lng = current_user.longitude or 76.9558
+
+    farmer_crops = (
+        db.query(FarmerCrop, Crop)
+        .join(Crop, FarmerCrop.crop_id == Crop.id)
+        .filter(FarmerCrop.user_id == current_user.id)
+        .all()
+    )
+
+    if farmer_crops:
+        crop_pairs = [(fc.id, fc.expected_quantity, crop) for fc, crop in farmer_crops]
+    else:
+        default_crops = db.query(Crop).filter(Crop.is_active.is_(True)).order_by(Crop.name.asc()).limit(6).all()
+        crop_pairs = [(None, 5.0, crop) for crop in default_crops]
+
+    nearby_mandis, selected_crops_data, latest_crop_prices, opportunity_cards, best_overall_market = (
+        _build_crop_price_cards(db, lat, lng, crop_pairs)
+    )
 
     # Historical price chart for the farmer's primary crop (last 21 days averaged or best mandi)
     chart_crop = farmer_crops[0][1] if farmer_crops else db.query(Crop).filter(Crop.is_active.is_(True)).first()

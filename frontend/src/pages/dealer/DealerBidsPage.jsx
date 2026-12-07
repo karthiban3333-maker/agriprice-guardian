@@ -23,8 +23,12 @@ export default function DealerBidsPage() {
   const [form, setForm] = useState({
     crop_id: "",
     price_per_quintal: "2950",
+    price_a_kg: "",
+    price_b_kg: "",
+    price_c_kg: "",
     min_qty_kg: "50",
     max_qty_kg: "5000",
+    grade: "ANY",
   });
 
   // + Custom crop drawer
@@ -92,6 +96,10 @@ export default function DealerBidsPage() {
       await api.post("/api/dealer/bids", {
         crop_id: form.crop_id,
         price_per_quintal: Number(form.price_per_quintal),
+        price_a: form.price_a_kg ? Math.round(Number(form.price_a_kg) * 100) : null,
+        price_b: form.price_b_kg ? Math.round(Number(form.price_b_kg) * 100) : null,
+        price_c: form.price_c_kg ? Math.round(Number(form.price_c_kg) * 100) : null,
+        grade: form.grade || "ANY",
         min_qty_kg: Number(form.min_qty_kg),
         max_qty_kg: Number(form.max_qty_kg),
       });
@@ -281,6 +289,66 @@ export default function DealerBidsPage() {
           >
             {submitting ? "Posting..." : "Post Buy Bid"}
           </button>
+
+          <div className="sm:col-span-2 lg:col-span-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Grade A Rate (₹/kg, optional)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.5"
+                placeholder={`Default ₹${rsPerKg}`}
+                value={form.price_a_kg}
+                onChange={(e) => setForm({ ...form, price_a_kg: e.target.value })}
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Grade B Rate (₹/kg, optional)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.5"
+                placeholder={`Default ₹${rsPerKg}`}
+                value={form.price_b_kg}
+                onChange={(e) => setForm({ ...form, price_b_kg: e.target.value })}
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Grade C Rate (₹/kg, optional)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.5"
+                placeholder={`Default ₹${rsPerKg}`}
+                value={form.price_c_kg}
+                onChange={(e) => setForm({ ...form, price_c_kg: e.target.value })}
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Minimum Grade Accepted
+              </label>
+              <select
+                value={form.grade}
+                onChange={(e) => setForm({ ...form, grade: e.target.value })}
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              >
+                <option value="ANY">Any (A / B / C)</option>
+                <option value="A">Grade A only</option>
+                <option value="B">Grade B or above</option>
+                <option value="C">Grade C or above</option>
+              </select>
+            </div>
+          </div>
         </form>
       </Card>
 
@@ -317,9 +385,18 @@ export default function DealerBidsPage() {
                 </div>
               </div>
 
-              <div className="mt-3 p-3 rounded-xl bg-[#F6F8F5] flex items-baseline justify-between">
-                <span className="text-xl font-extrabold text-[#174D35]">{formatINR(b.price_per_quintal)}/qtl</span>
-                <span className="text-xs font-bold text-[#238653]">₹{b.price_per_kg}/kg</span>
+              <div className="mt-3 p-3 rounded-xl bg-[#F6F8F5] space-y-1.5">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xl font-extrabold text-[#174D35]">{formatINR(b.price_per_quintal)}/qtl</span>
+                  <span className="text-xs font-bold text-[#238653]">₹{b.price_per_kg}/kg</span>
+                </div>
+                {(b.price_a || b.price_b || b.price_c) && (
+                  <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
+                    {b.price_a && <span>A: ₹{Math.round(b.price_a / 100)}/kg</span>}
+                    {b.price_b && <span>B: ₹{Math.round(b.price_b / 100)}/kg</span>}
+                    {b.price_c && <span>C: ₹{Math.round(b.price_c / 100)}/kg</span>}
+                  </div>
+                )}
               </div>
 
               <div className="mt-3 text-xs text-slate-600 space-y-1">

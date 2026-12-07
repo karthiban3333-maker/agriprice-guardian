@@ -579,8 +579,12 @@ class AgriPriceGuardianTests(unittest.TestCase):
         from app.services.sms_provider import ConsoleSMSProvider
         farmer_me = self.client.get("/api/auth/me", headers=self.farmer_headers).json()
         sms_msg = ConsoleSMSProvider.last_messages.get(farmer_me["phone"], "")
-        self.assertIn("ஏற்கப்பட்டது!", sms_msg)
-        self.assertIn("டோக்கன் 1", sms_msg)
+        if farmer_me.get("preferred_language") == "en":
+            self.assertIn("Accepted!", sms_msg)
+            self.assertIn("Token 1", sms_msg)
+        else:
+            self.assertIn("ஏற்கப்பட்டது!", sms_msg)
+            self.assertIn("டோக்கன் 1", sms_msg)
 
         # Grade filtering: grade-A-only bid matches grade A stock, not grade B stock
         r_grade_bid = self.client.post(
@@ -615,6 +619,280 @@ class AgriPriceGuardianTests(unittest.TestCase):
         self.assertGreaterEqual(anom["flagged_bids_count"], 1)
         r_match3 = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers).json()
         self.assertFalse(any(b["bid_id"] == bid_id for b in r_match3["buyers"]))
+
+    def test_13_compulsory_crop_photo_and_access_control(self):
+        import io
+        from PIL import Image
+
+        crops = self.client.get("/api/crops").json()
+        tomato = next(c for c in crops if "tomato" in c["name"].lower())
+
+        # Ensure an approved dealer has an active bid
+        self.client.post("/api/auth/otp/send", json={"phone": "+919876503344", "purpose": "login"})
+        r_dreg = self.client.post(
+            "/api/dealer/register",
+            json={
+                "phone": "+919876503344",
+                "otp": "135790",
+                "full_name": "Photo Test Dealer",
+                "business_name": "Kovai Photo Traders",
+                "mandi_id": self.client.get("/api/mandis").json()[0]["id"],
+                "preferred_language": "ta",
+            },
+        )
+        # Fallback if ConsoleSMSProvider last_sent was set dynamically
+        if r_dreg.status_code != 201:
+            from app.services.sms_provider import ConsoleSMSProvider
+            otp_val = ConsoleSMSProvider.last_sent["+919876503344"]
+            r_dreg = self.client.post(
+                "/api/dealer/register",
+                json={
+                    "phone": "+919876503344",
+                    "otp": otp_val,
+                    "full_name": "Photo Test Dealer",
+                    "business_name": "Kovai Photo Traders",
+                    "mandi_id": self.client.get("/api/mandis").json()[0]["id"],
+                    "preferred_language": "ta",
+                },
+            )
+        self.assertEqual(r_dreg.status_code, 201, r_dreg.text)
+        d_headers = {"Authorization": f"Bearer {r_dreg.json()['access_token']}"}
+        dp_id = self.client.get("/api/dealer/profile", headers=d_headers).json()["id"]
+        self.client.patch(f"/api/admin/dealers/{dp_id}/status", json={"status": "approved"}, headers=self.admin_headers)
+        r_bid = self.client.post(
+            "/api/dealer/bids",
+            json={"crop_id": tomato["id"], "price_per_quintal": 3100, "min_qty_kg": 100, "max_qty_kg": 5000},
+            headers=d_headers,
+        )
+        self.assertEqual(r_bid.status_code, 201)
+        bid_id = r_bid.json()["id"]
+
+        # Create stock with photo_required=True -> blocked from matching and interest until uploaded
+        r_st = self.client.post(
+            "/api/stock",
+            json={"crop_id": tomato["id"], "quantity_kg": 500, "grade": "B", "photo_required": True},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_st.status_code, 201)
+        stock_id = r_st.json()["id"]
+        self.assertTrue(r_st.json()["photo_required"])
+        self.assertFalse(r_st.json()["has_photo"])
+
+        r_blocked = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers)
+        self.assertEqual(r_blocked.status_code, 400)
+        self.assertEqual(r_blocked.json()["detail"]["code"], "PHOTO_REQUIRED")
+
+        r_blocked_int = self.client.post(
+            "/api/farmer/interests",
+            json={"farmer_stock_id": stock_id, "bid_id": bid_id},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_blocked_int.status_code, 400)
+        self.assertEqual(r_blocked_int.json()["detail"]["code"], "PHOTO_REQUIRED")
+
+        # Reject invalid file type & oversize > 2 MB
+        r_bad_type = self.client.post(
+            f"/api/stock/{stock_id}/photo",
+            files={"file": ("bad.txt", b"hello world", "text/plain")},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_bad_type.status_code, 400)
+
+        big_buf = b"\xff\xd8\xff" + (b"0" * (2 * 1024 * 1024 + 100))
+        r_too_big = self.client.post(
+            f"/api/stock/{stock_id}/photo",
+            files={"file": ("big.jpg", big_buf, "image/jpeg")},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_too_big.status_code, 413)
+
+        # Upload real JPEG crop photo
+        img_io = io.BytesIO()
+        Image.new("RGB", (32, 32), color=(210, 40, 40)).save(img_io, format="JPEG")
+        jpeg_bytes = img_io.getvalue()
+        r_up = self.client.post(
+            f"/api/stock/{stock_id}/photo",
+            files={"file": ("crop.jpg", jpeg_bytes, "image/jpeg")},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_up.status_code, 200, r_up.text)
+        self.assertTrue(r_up.json()["has_photo"])
+
+        # Access control: anonymous forbidden, unrelated dealer forbidden before interest, owner & interested dealer allowed
+        self.assertEqual(self.client.get(f"/api/stock/{stock_id}/photo").status_code, 401)
+        self.assertEqual(self.client.get(f"/api/stock/{stock_id}/photo", headers=d_headers).status_code, 403)
+        self.assertEqual(self.client.get(f"/api/stock/{stock_id}/photo", headers=self.farmer_headers).status_code, 200)
+
+        # Matching now succeeds & sending interest unlocks photo for that dealer
+        r_match_ok = self.client.get("/api/matching/best-buyers", params={"stock_id": stock_id}, headers=self.farmer_headers)
+        self.assertEqual(r_match_ok.status_code, 200)
+        r_int_ok = self.client.post(
+            "/api/farmer/interests",
+            json={"farmer_stock_id": stock_id, "bid_id": bid_id},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_int_ok.status_code, 201)
+        self.assertEqual(self.client.get(f"/api/stock/{stock_id}/photo", headers=d_headers).status_code, 200)
+
+    def test_14_per_grade_bids_downgrade_and_accuracy_label(self):
+        from app.services.sms_provider import ConsoleSMSProvider
+
+        crops = self.client.get("/api/crops").json()
+        tomato = next(c for c in crops if "tomato" in c["name"].lower())
+        mandi = self.client.get("/api/mandis").json()[0]
+
+        # Approve a dealer for per-grade & downgrade testing
+        self.client.post("/api/auth/otp/send", json={"phone": "+919876504455", "purpose": "login"})
+        otp_val = ConsoleSMSProvider.last_sent["+919876504455"]
+        r_dreg = self.client.post(
+            "/api/dealer/register",
+            json={
+                "phone": "+919876504455",
+                "otp": otp_val,
+                "full_name": "Grade Test Dealer",
+                "business_name": "Pollachi Grade Traders",
+                "mandi_id": mandi["id"],
+                "preferred_language": "ta",
+            },
+        )
+        self.assertEqual(r_dreg.status_code, 201, r_dreg.text)
+        d_headers = {"Authorization": f"Bearer {r_dreg.json()['access_token']}"}
+        dp_id = self.client.get("/api/dealer/profile", headers=d_headers).json()["id"]
+        self.client.patch(f"/api/admin/dealers/{dp_id}/status", json={"status": "approved"}, headers=self.admin_headers)
+
+        # Post bid with per-grade prices A/B/C
+        r_bid = self.client.post(
+            "/api/dealer/bids",
+            json={
+                "crop_id": tomato["id"],
+                "price_per_quintal": 3000,
+                "price_a": 3900,
+                "price_b": 3100,
+                "price_c": 2300,
+                "min_qty_kg": 100,
+                "max_qty_kg": 5000,
+            },
+            headers=d_headers,
+        )
+        self.assertEqual(r_bid.status_code, 201, r_bid.text)
+        bid_id = r_bid.json()["id"]
+
+        # Create grade A stock -> best-buyers shows grade A price (3900/qtl = 39/kg)
+        st_a = self.client.post(
+            "/api/stock",
+            json={"crop_id": tomato["id"], "quantity_kg": 400, "grade": "A"},
+            headers=self.farmer_headers,
+        ).json()
+        buyers_a = self.client.get("/api/matching/best-buyers", params={"stock_id": st_a["id"]}, headers=self.farmer_headers).json()["buyers"]
+        matched_a = next(b for b in buyers_a if b["bid_id"] == bid_id)
+        self.assertEqual(matched_a["price_per_quintal"], 3900)
+        self.assertEqual(matched_a["price_per_kg"], 39.0)
+
+        # Ensure farmer preferred_language = "ta" for Tamil SMS check
+        self.client.patch("/api/auth/me", json={"preferred_language": "ta"}, headers=self.farmer_headers)
+
+        # Farmer sends interest -> dealer checks quality & downgrades to C (size)
+        r_i1 = self.client.post(
+            "/api/farmer/interests",
+            json={"farmer_stock_id": st_a["id"], "bid_id": bid_id},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_i1.status_code, 201)
+        i1_id = r_i1.json()["id"]
+
+        r_dg1 = self.client.patch(
+            f"/api/dealer/interests/{i1_id}/quality",
+            json={"action": "downgrade", "final_grade": "C", "downgrade_reason": "size"},
+            headers=d_headers,
+        )
+        self.assertEqual(r_dg1.status_code, 200, r_dg1.text)
+        dg1 = r_dg1.json()
+        self.assertEqual(dg1["quality_status"], "downgraded")
+        self.assertEqual(dg1["final_grade"], "C")
+        self.assertEqual(dg1["final_price"], 2300.0)
+        self.assertEqual(dg1["downgrade_reason"], "size")
+        self.assertIsNotNone(dg1["farmer_grade_accuracy_label"])
+        # Ensure raw numeric accuracy score is NEVER exposed
+        self.assertNotIn("accuracy_score", dg1)
+
+        farmer_me = self.client.get("/api/auth/me", headers=self.farmer_headers).json()
+        sms_msg = ConsoleSMSProvider.last_messages.get(farmer_me["phone"], "")
+        self.assertIn("ஏற்கிறீர்களா?", sms_msg)
+
+        # Farmer rejects downgrade -> interest declined, zero penalty, stock remains available
+        r_rej = self.client.patch(
+            f"/api/farmer/interests/{i1_id}/downgrade-response",
+            json={"decision": "reject"},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_rej.status_code, 200)
+        self.assertEqual(r_rej.json()["quality_status"], "farmer_rejected")
+        self.assertEqual(r_rej.json()["status"], "declined")
+
+        # Create 2 more stocks & downgrade them -> dealer bid auto-flagged in admin anomalies (>= 60% of 3+)
+        for idx in range(2):
+            st_x = self.client.post(
+                "/api/stock",
+                json={"crop_id": tomato["id"], "quantity_kg": 400, "grade": "B"},
+                headers=self.farmer_headers,
+            ).json()
+            r_ix = self.client.post(
+                "/api/farmer/interests",
+                json={"farmer_stock_id": st_x["id"], "bid_id": bid_id},
+                headers=self.farmer_headers,
+            )
+            ix_id = r_ix.json()["id"]
+            self.client.patch(
+                f"/api/dealer/interests/{ix_id}/quality",
+                json={"action": "downgrade", "final_grade": "C", "downgrade_reason": "spots"},
+                headers=d_headers,
+            )
+
+        anom = self.client.get("/api/admin/anomalies", headers=self.admin_headers).json()
+        self.assertTrue(
+            any(fb["bid_id"] == bid_id and "downgrade" in (fb.get("flag_reason") or "").lower() for fb in anom["flagged_bids"])
+        )
+
+    def test_15_firebase_phone_auth_and_sms_logging(self):
+        from unittest.mock import patch
+
+        # Must NOT require any record in OtpVerification table; verifies Firebase ID token via firebase_bridge
+        with patch(
+            "app.routes.auth.verify_firebase_phone_id_token",
+            return_value={"uid": "fb-uid-123", "phone_number": "+919876507788"},
+        ):
+            r_fb = self.client.post(
+                "/api/auth/firebase-phone",
+                json={
+                    "id_token": "mock.firebase.id.token",
+                    "full_name": "Kovai Firebase Farmer",
+                    "district": "Coimbatore",
+                    "preferred_language": "ta",
+                },
+            )
+            self.assertEqual(r_fb.status_code, 200, r_fb.text)
+            body = r_fb.json()
+            self.assertEqual(body["user"]["phone"], "+919876507788")
+            self.assertEqual(body["user"]["preferred_language"], "ta")
+            self.assertFalse(body["user"]["is_guest"])
+            self.assertIn("access_token", body)
+
+        # Guest session upgrades in-place via Firebase Phone Auth
+        guest_res = self.client.post("/api/auth/guest", json={"district": "Pollachi", "preferred_language": "ta"}).json()
+        g_headers = {"Authorization": f"Bearer {guest_res['access_token']}"}
+        with patch(
+            "app.routes.auth.verify_firebase_phone_id_token",
+            return_value={"uid": "fb-uid-guest", "phone_number": "+919876507799"},
+        ):
+            r_up = self.client.post(
+                "/api/auth/firebase-phone",
+                json={"id_token": "mock.firebase.guest.token", "preferred_language": "en"},
+                headers=g_headers,
+            )
+            self.assertEqual(r_up.status_code, 200, r_up.text)
+            self.assertEqual(r_up.json()["user"]["id"], guest_res["user"]["id"])
+            self.assertFalse(r_up.json()["user"]["is_guest"])
+            self.assertEqual(r_up.json()["user"]["preferred_language"], "en")
 
 
 if __name__ == "__main__":

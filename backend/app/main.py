@@ -43,12 +43,24 @@ def _ensure_local_sqlite_schema() -> None:
                 conn.exec_driver_sql("ALTER TABLE profiles ADD COLUMN pin_locked_until DATETIME")
 
         bid_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(buy_bids)").fetchall()}
-        if bid_cols and "grade" not in bid_cols:
-            conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'ANY'")
+        if bid_cols:
+            if "grade" not in bid_cols:
+                conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'ANY'")
+            if "price_a" not in bid_cols:
+                conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN price_a FLOAT")
+            if "price_b" not in bid_cols:
+                conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN price_b FLOAT")
+            if "price_c" not in bid_cols:
+                conn.exec_driver_sql("ALTER TABLE buy_bids ADD COLUMN price_c FLOAT")
 
         stock_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(farmer_stocks)").fetchall()}
-        if stock_cols and "grade" not in stock_cols:
-            conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'B'")
+        if stock_cols:
+            if "grade" not in stock_cols:
+                conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN grade VARCHAR(10) NOT NULL DEFAULT 'B'")
+            if "photo_path" not in stock_cols:
+                conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN photo_path VARCHAR(500)")
+            if "photo_required" not in stock_cols:
+                conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN photo_required BOOLEAN NOT NULL DEFAULT 0")
 
         int_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(interests)").fetchall()}
         if int_cols:
@@ -58,6 +70,14 @@ def _ensure_local_sqlite_schema() -> None:
                 conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN slot_date DATE")
             if "slot_label" not in int_cols:
                 conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN slot_label VARCHAR(50)")
+            if "quality_status" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN quality_status VARCHAR(30) NOT NULL DEFAULT 'pending'")
+            if "final_grade" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN final_grade VARCHAR(10)")
+            if "final_price" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN final_price FLOAT")
+            if "downgrade_reason" not in int_cols:
+                conn.exec_driver_sql("ALTER TABLE interests ADD COLUMN downgrade_reason VARCHAR(30)")
 
 
 @asynccontextmanager

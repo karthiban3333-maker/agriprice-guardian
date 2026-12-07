@@ -1,3 +1,5 @@
+import { normalizeLang, translateApiError } from "./i18n";
+
 export const DISTRICT_COORDS = {
   Coimbatore: { lat: 11.0168, lng: 76.9558 },
   Pollachi: { lat: 10.6589, lng: 77.0082 },
@@ -18,17 +20,25 @@ export function formatINR(val) {
   }).format(Number(val));
 }
 
-export function formatDate(dateStr) {
+export function formatDate(dateStr, lang) {
   if (!dateStr) return "—";
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString("en-IN", {
+  const activeLang =
+    lang ||
+    (typeof window !== "undefined" && window.localStorage?.getItem("apg_lang")) ||
+    "ta";
+  return d.toLocaleDateString(normalizeLang(activeLang) === "en" ? "en-IN" : "ta-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
 }
 
-export function getErrorMessage(err, fallback = "Something went wrong. Please try again.") {
-  return err?.response?.data?.detail || err?.message || fallback;
+export function getErrorMessage(err, fallbackLang) {
+  const activeLang =
+    fallbackLang === "ta" || fallbackLang === "en"
+      ? fallbackLang
+      : (typeof window !== "undefined" && window.localStorage?.getItem("apg_lang")) || "ta";
+  return translateApiError(err, activeLang);
 }

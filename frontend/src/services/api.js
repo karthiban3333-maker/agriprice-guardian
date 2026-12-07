@@ -24,16 +24,52 @@ const api = axios.create({
   timeout: 20000,
 });
 
+function emitWaking(isWaking) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("apg:server-waking", { detail: isWaking }));
+  }
+}
+
+export function getCachedData(key) {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedData(key, data) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ data, savedAt: new Date().toISOString() }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function warmUpBackend() {
+  return api.get("/api/health", { timeout: 45000 }).catch(() => null);
+}
+
 api.interceptors.request.use((config) => {
   const method = (config.method || "get").toLowerCase();
   if (typeof navigator !== "undefined" && !navigator.onLine && method !== "get") {
     return Promise.reject(
-      new Error("Offline mode: write actions are disabled while disconnected. Cached read data remains available.")
+      new Error("OFFLINE_WRITE_BLOCKED")
     );
   }
 
   if (isLongComputeUrl(config.url)) {
     config.timeout = Math.max(config.timeout || 0, 60000);
+  } else if (method === "get" && config.__retried) {
+    config.timeout = 45000;
+  }
+
+  // Show gentle "server waking up" banner if a request takes >3.5s
+  if (typeof window !== "undefined" && !config.__wakeTimer) {
+    config.__wakeTimer = window.setTimeout(() => emitWaking(true), 3500);
   }
 
   const token = localStorage.getItem("apg_token");
@@ -45,6 +81,11 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => {
+    if (response.config?.__wakeTimer) {
+      clearTimeout(response.config.__wakeTimer);
+    }
+    emitWaking(false);
+
     const method = (response.config?.method || "get").toLowerCase();
     if (method === "get" && typeof window !== "undefined") {
       const ts = new Date().toISOString();
@@ -59,16 +100,33 @@ api.interceptors.response.use(
   },
   async (error) => {
     const config = error.config;
+    if (config?.__wakeTimer) {
+      clearTimeout(config.__wakeTimer);
+    }
+
+    const method = (config?.method || "get").toLowerCase();
     const isTimeoutOrNetwork =
       error.code === "ECONNABORTED" ||
       error.code === "ETIMEDOUT" ||
-      (!error.response && !String(error.message || "").startsWith("Offline mode:"));
+      (!error.response && error.message !== "OFFLINE_WRITE_BLOCKED");
 
-    if (config && isLongComputeUrl(config.url) && isTimeoutOrNetwork && !config.__retried) {
-      config.__retried = true;
-      config.timeout = 60000;
-      return api(config);
+    // Retry every GET once with a 45-second timeout; retry long-compute calls once with 60s
+    if (config && isTimeoutOrNetwork && !config.__retried) {
+      if (isLongComputeUrl(config.url)) {
+        config.__retried = true;
+        config.timeout = 60000;
+        emitWaking(true);
+        return api(config);
+      }
+      if (method === "get") {
+        config.__retried = true;
+        config.timeout = 45000;
+        emitWaking(true);
+        return api(config);
+      }
     }
+
+    emitWaking(false);
 
     if (error.response && error.response.status === 401) {
       const path = window.location.pathname;

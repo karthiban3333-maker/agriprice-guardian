@@ -43,6 +43,41 @@ def send_fcm_notification(device_token: str, title: str, body: str, data: Option
         return False
 
 
+def _ensure_firebase_app():
+    import firebase_admin
+    from firebase_admin import credentials
+
+    if firebase_admin._apps:
+        return firebase_admin.get_app()
+
+    options = {"projectId": settings.FIREBASE_PROJECT_ID}
+    if settings.FIREBASE_STORAGE_BUCKET:
+        options["storageBucket"] = settings.FIREBASE_STORAGE_BUCKET
+
+    if settings.FIREBASE_SERVICE_ACCOUNT_JSON:
+        cred_info = json.loads(settings.FIREBASE_SERVICE_ACCOUNT_JSON)
+        return firebase_admin.initialize_app(credentials.Certificate(cred_info), options)
+
+    return firebase_admin.initialize_app(options=options)
+
+
+def verify_firebase_phone_id_token(id_token: str) -> Dict[str, Any]:
+    """
+    Verify a Firebase Phone Auth ID token via firebase-admin SDK and return its decoded claims.
+    Must NOT check the local OtpVerification table for Firebase Phone Auth logins.
+    """
+    if not id_token or not id_token.strip():
+        raise ValueError("INVALID_FIREBASE_TOKEN")
+    from firebase_admin import auth as fb_auth
+
+    app = _ensure_firebase_app()
+    decoded = fb_auth.verify_id_token(id_token.strip(), app=app, check_revoked=False)
+    phone_number = decoded.get("phone_number")
+    if not phone_number:
+        raise ValueError("MISSING_PHONE_CLAIM")
+    return decoded
+
+
 def sync_price_highlight_to_firestore(doc_id: str, payload: Dict[str, Any]) -> bool:
     """
     Lightweight optional Firestore REST sync when FIREBASE_SERVICE_ACCOUNT_JSON / token is provided.

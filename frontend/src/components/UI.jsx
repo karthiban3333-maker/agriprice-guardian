@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, Inbox, Loader2, ShieldAlert } from "lucide-react";
+import { usePreferences } from "../context/PreferencesContext";
 
 export function Card({ children, className = "" }) {
   return (
@@ -50,27 +51,33 @@ export function SkeletonDashboard() {
   );
 }
 
-export function LoadingState({ message = "Loading market intelligence..." }) {
+export function LoadingState({ message }) {
+  const { t } = usePreferences();
   return (
     <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
       <Loader2 className="w-8 h-8 text-[#238653] animate-spin mb-3" />
-      <p className="text-sm font-medium text-slate-600">{message}</p>
+      <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+        {message || t("loadingText")}
+      </p>
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }) {
+  const { t } = usePreferences();
   return (
-    <Card className="p-8 text-center border-red-200 bg-red-50/40">
+    <Card className="p-6 sm:p-8 text-center border-red-200 bg-red-50/40 dark:bg-red-950/20">
       <AlertTriangle className="w-8 h-8 text-red-600 mx-auto mb-3" />
-      <p className="text-sm font-semibold text-red-900 mb-1">Unable to load data</p>
-      <p className="text-sm text-red-700 mb-4">{message}</p>
+      <p className="text-sm font-semibold text-red-900 dark:text-red-200 mb-1">
+        {t("unableToLoad")}
+      </p>
+      <p className="text-sm text-red-700 dark:text-red-300 mb-4">{message}</p>
       {onRetry && (
         <button
           onClick={onRetry}
-          className="px-4 py-2 rounded-xl bg-[#174D35] text-white text-sm font-medium hover:bg-[#238653]"
+          className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#174D35] text-white text-sm font-bold hover:bg-[#238653]"
         >
-          Retry
+          {t("retry")}
         </button>
       )}
     </Card>
@@ -89,38 +96,37 @@ export function EmptyState({ title, description, action }) {
 }
 
 export function DataSourceBanner({ text }) {
+  const { t } = usePreferences();
   return (
     <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-xs font-medium text-amber-900">
       <ShieldAlert className="w-4 h-4 text-[#E7A83E] shrink-0" />
-      <span>
-        {text ||
-          "Data Transparency: Coimbatore Pilot records are labeled as Synthetic Demo Data unless verified from official AGMARKNET/CSV feeds."}
-      </span>
+      <span>{text || t("demoNotice")}</span>
     </div>
   );
 }
 
-export function ConfirmDialog({ open, title, message, confirmLabel = "Confirm", onConfirm, onCancel, danger = false }) {
+export function ConfirmDialog({ open, title, message, confirmLabel, onConfirm, onCancel, danger = false }) {
+  const { t } = usePreferences();
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[9998] bg-black/40 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
-        <h3 className="text-lg font-bold text-[#1D2B24]">{title}</h3>
-        <p className="text-sm text-slate-600 mt-2">{message}</p>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 dark:border-slate-700">
+        <h3 className="text-lg font-bold text-[#1D2B24] dark:text-slate-100">{title}</h3>
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">{message}</p>
         <div className="mt-6 flex justify-end gap-3">
           <button
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            Cancel
+            {t("cancel")}
           </button>
           <button
             onClick={onConfirm}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold text-white ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold text-white ${
               danger ? "bg-red-600 hover:bg-red-700" : "bg-[#238653] hover:bg-[#174D35]"
             }`}
           >
-            {confirmLabel}
+            {confirmLabel || t("confirm")}
           </button>
         </div>
       </div>

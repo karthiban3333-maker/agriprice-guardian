@@ -31,7 +31,7 @@ class Profile(Base):
     role = Column(String(20), nullable=False, default="farmer", index=True)
     district = Column(String(100), nullable=False, default="Coimbatore")
     village = Column(String(150), nullable=True)
-    preferred_language = Column(String(10), nullable=False, default="en")
+    preferred_language = Column(String(10), nullable=False, default="ta")
     latitude = Column(Float, nullable=True, default=11.0168)
     longitude = Column(Float, nullable=True, default=76.9558)
     is_active = Column(Boolean, nullable=False, default=True)
@@ -329,6 +329,9 @@ class BuyBid(Base):
     dealer_id = Column(String(36), ForeignKey("dealer_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
     price_per_quintal = Column(Float, nullable=False)
+    price_a = Column(Float, nullable=True)
+    price_b = Column(Float, nullable=True)
+    price_c = Column(Float, nullable=True)
     min_qty_kg = Column(Float, nullable=False, default=50.0)
     max_qty_kg = Column(Float, nullable=False, default=10000.0)
     grade = Column(String(10), nullable=False, default="ANY")  # A | B | C | ANY
@@ -351,6 +354,8 @@ class FarmerStock(Base):
     crop_id = Column(String(36), ForeignKey("crops.id", ondelete="CASCADE"), nullable=False, index=True)
     quantity_kg = Column(Float, nullable=False)
     grade = Column(String(10), nullable=False, default="B")  # A | B | C
+    photo_path = Column(String(500), nullable=True)
+    photo_required = Column(Boolean, nullable=False, default=False)
     expected_price_per_quintal = Column(Float, nullable=True)
     ready_date = Column(Date, nullable=False)
     status = Column(String(20), nullable=False, default="available", index=True)  # available | matched | sold | withdrawn
@@ -369,6 +374,10 @@ class Interest(Base):
     dealer_id = Column(String(36), ForeignKey("dealer_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
     initiator = Column(String(20), nullable=False)  # farmer | dealer
     status = Column(String(20), nullable=False, default="pending", index=True)  # pending | accepted | declined | expired
+    quality_status = Column(String(30), nullable=False, default="pending")  # pending | confirmed | downgraded | farmer_accepted | farmer_rejected
+    final_grade = Column(String(10), nullable=True)
+    final_price = Column(Float, nullable=True)
+    downgrade_reason = Column(String(30), nullable=True)  # size | soft | spots | mixed
     token_no = Column(Integer, nullable=True)
     slot_date = Column(Date, nullable=True)
     slot_label = Column(String(50), nullable=True)

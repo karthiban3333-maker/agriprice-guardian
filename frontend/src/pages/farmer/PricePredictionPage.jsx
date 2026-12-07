@@ -11,10 +11,14 @@ import {
   CartesianGrid,
 } from "recharts";
 import api from "../../services/api";
-import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { usePreferences } from "../../context/PreferencesContext";
+import { formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i18n";
 import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 
 export default function PricePredictionPage() {
+  const { language, t } = usePreferences();
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
   const [cropId, setCropId] = useState("");
@@ -47,13 +51,13 @@ export default function PricePredictionPage() {
     try {
       const res = persist
         ? await api.post("/api/predictions/generate", {
-            crop_id: cropId,
-            mandi_id: mandiId,
-            horizon_days: horizon,
-          })
+          crop_id: cropId,
+          mandi_id: mandiId,
+          horizon_days: horizon,
+        })
         : await api.get("/api/predictions", {
-            params: { crop_id: cropId, mandi_id: mandiId, horizon_days: horizon },
-          });
+          params: { crop_id: cropId, mandi_id: mandiId, horizon_days: horizon },
+        });
       setPrediction(res.data);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -85,60 +89,60 @@ export default function PricePredictionPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-[#174D35]">AI Price Prediction</h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Time-series RandomForestRegressor with strictly past lag features &amp; Moving Average fallback.
-          </p>
-        </div>
-        <button
-          onClick={() => loadPrediction(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#238653] text-white text-xs font-semibold hover:bg-[#174D35]"
-        >
-          <Sparkles className="w-4 h-4" /> Train &amp; Save Forecast
-        </button>
-      </div>
+      <FarmerSubpageHeader
+        title={t("pricePrediction")}
+        subtitle={t("predictionSub")}
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => loadPrediction(true)}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-xl bg-[#238653] text-white text-xs font-extrabold hover:bg-[#174D35]"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("reAnalyzeBtn")}</span>
+          </button>
+        }
+      />
 
       <Card className="p-4 grid sm:grid-cols-3 gap-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Selected Crop</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">{t("chooseCropLabel")}</label>
           <select
             value={cropId}
             onChange={(e) => setCropId(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
           >
             {crops.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.variety})</option>
+              <option key={c.id} value={c.id}>{localizeCropName(c, language)}</option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Selected Mandi</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">{t("chooseMandiLabel")}</label>
           <select
             value={mandiId}
             onChange={(e) => setMandiId(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
           >
             {mandis.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
+              <option key={m.id} value={m.id}>{localizeMandiName(m.name, language)}</option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">Forecast Horizon</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">{t("daysLabel")}</label>
           <div className="grid grid-cols-2 gap-2">
             {[3, 7].map((d) => (
               <button
                 key={d}
+                type="button"
                 onClick={() => setHorizon(d)}
-                className={`py-2 rounded-xl text-sm font-semibold border ${
-                  horizon === d
+                className={`min-h-[44px] py-2 rounded-xl text-sm font-bold border ${horizon === d
                     ? "bg-[#174D35] text-white border-[#174D35]"
-                    : "bg-white text-slate-700 border-slate-200"
-                }`}
+                    : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200"
+                  }`}
               >
-                {d}-Day Forecast
+                {d} {language === "ta" ? "நாள்" : "Days"}
               </button>
             ))}
           </div>
@@ -159,31 +163,22 @@ export default function PricePredictionPage() {
         </Card>
       ) : prediction ? (
         <>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid sm:grid-cols-2 gap-4">
             <Card className="p-4">
-              <span className="text-xs text-slate-500">Latest Verified Price</span>
-              <p className="text-xl font-bold text-[#1D2B24] mt-1">{formatINR(prediction.latest_actual_price)}/qtl</p>
-              <span className="text-[11px] text-slate-400">{formatDate(prediction.latest_actual_date)}</span>
+              <span className="text-xs text-slate-500">{t("homeTodayPricesTitle")}</span>
+              <p className="text-xl font-extrabold text-[#1D2B24] dark:text-white mt-1">
+                {formatPerKg(prediction.latest_actual_price, language)}
+              </p>
+              <span className="text-[11px] text-slate-400">{formatDate(prediction.latest_actual_date, language)}</span>
             </Card>
             <Card className="p-4 bg-[#E8F3EA]/60">
-              <span className="text-xs text-[#174D35] font-semibold">Day +{horizon} Predicted Price</span>
-              <p className="text-xl font-bold text-[#174D35] mt-1">
-                {formatINR(prediction.forecasts[prediction.forecasts.length - 1]?.predicted_price)}/qtl
+              <span className="text-xs text-[#174D35] font-semibold">+{horizon} {language === "ta" ? "நாள் கணிப்பு" : "Day Forecast"}</span>
+              <p className="text-xl font-extrabold text-[#174D35] mt-1">
+                {formatPerKg(prediction.forecasts[prediction.forecasts.length - 1]?.predicted_price, language)}
               </p>
               <span className="text-[11px] text-[#238653]">
-                Trend: {prediction.trend} ({prediction.expected_change_percent >= 0 ? "+" : ""}
-                {prediction.expected_change_percent}%)
+                {prediction.expected_change_percent >= 0 ? "+" : ""}{prediction.expected_change_percent}%
               </span>
-            </Card>
-            <Card className="p-4">
-              <span className="text-xs text-slate-500">Model &amp; Validation MAE</span>
-              <p className="text-sm font-bold text-[#1D2B24] mt-1">{prediction.model_name}</p>
-              <span className="text-xs text-slate-600">Holdout MAE: ±{formatINR(prediction.mae_score)}/qtl</span>
-            </Card>
-            <Card className="p-4">
-              <span className="text-xs text-slate-500">Training Observations</span>
-              <p className="text-xl font-bold text-[#1D2B24] mt-1">{prediction.observations}</p>
-              <span className="text-[11px] text-slate-400">Updated {formatDate(prediction.last_model_update)}</span>
             </Card>
           </div>
 
@@ -218,10 +213,10 @@ export default function PricePredictionPage() {
               <tbody className="divide-y divide-slate-100">
                 {prediction.forecasts.map((f) => (
                   <tr key={f.target_date}>
-                    <td className="px-4 py-3 font-medium">{formatDate(f.target_date)}</td>
-                    <td className="px-4 py-3 font-bold text-[#174D35]">{formatINR(f.predicted_price)}/qtl</td>
+                    <td className="px-4 py-3 font-medium">{formatDate(f.target_date, language)}</td>
+                    <td className="px-4 py-3 font-bold text-[#174D35]">{formatPerKg(f.predicted_price, language)}</td>
                     <td className="px-4 py-3 text-slate-600">
-                      {formatINR(f.lower_price)} – {formatINR(f.upper_price)}
+                      {formatPerKg(f.lower_price, language)} – {formatPerKg(f.upper_price, language)}
                     </td>
                   </tr>
                 ))}

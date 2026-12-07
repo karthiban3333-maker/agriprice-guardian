@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import api from "../services/api";
+import { usePreferences } from "./PreferencesContext";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const { language, setLanguage, hasExplicitLanguageChoice } = usePreferences();
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem("apg_user");
@@ -13,6 +15,26 @@ export function AuthProvider({ children }) {
     }
   });
   const [loading, setLoading] = useState(true);
+
+  const syncLanguageWithUser = async (userData) => {
+    if (!userData) return userData;
+    const explicit = hasExplicitLanguageChoice();
+    if (explicit) {
+      if (userData.preferred_language !== language) {
+        try {
+          const res = await api.patch("/api/auth/me", { preferred_language: language });
+          localStorage.setItem("apg_user", JSON.stringify(res.data));
+          setUser(res.data);
+          return res.data;
+        } catch {
+          // Ignore sync failure if offline/token issue
+        }
+      }
+    } else if (userData.preferred_language === "ta" || userData.preferred_language === "en") {
+      setLanguage(userData.preferred_language, { explicit: false });
+    }
+    return userData;
+  };
 
   useEffect(() => {
     const token = localStorage.getItem("apg_token");
@@ -25,6 +47,7 @@ export function AuthProvider({ children }) {
       .then((res) => {
         setUser(res.data);
         localStorage.setItem("apg_user", JSON.stringify(res.data));
+        syncLanguageWithUser(res.data);
       })
       .catch(() => {
         localStorage.removeItem("apg_token");
@@ -43,6 +66,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem("apg_token", data.access_token);
     localStorage.setItem("apg_user", JSON.stringify(data.user));
     setUser(data.user);
+    syncLanguageWithUser(data.user);
     return data.user;
   };
 
@@ -57,12 +81,18 @@ export function AuthProvider({ children }) {
   };
 
   const registerFarmer = async (payload) => {
-    const res = await api.post("/api/auth/register", payload);
+    const res = await api.post("/api/auth/register", {
+      ...payload,
+      preferred_language: payload?.preferred_language || language,
+    });
     return _saveSession(res.data);
   };
 
   const startGuestSession = async (payload) => {
-    const res = await api.post("/api/auth/guest", payload);
+    const res = await api.post("/api/auth/guest", {
+      ...payload,
+      preferred_language: payload?.preferred_language || language,
+    });
     return _saveSession(res.data);
   };
 
@@ -72,7 +102,18 @@ export function AuthProvider({ children }) {
   };
 
   const verifyOtp = async (payload) => {
-    const res = await api.post("/api/auth/otp/verify", payload);
+    const res = await api.post("/api/auth/otp/verify", {
+      ...payload,
+      preferred_language: payload?.preferred_language || language,
+    });
+    return _saveSession(res.data);
+  };
+
+  const loginWithFirebasePhone = async (payload) => {
+    const res = await api.post("/api/auth/firebase-phone", {
+      ...payload,
+      preferred_language: payload?.preferred_language || language,
+    });
     return _saveSession(res.data);
   };
 
@@ -104,6 +145,9 @@ export function AuthProvider({ children }) {
     const res = await api.patch("/api/auth/me", payload);
     localStorage.setItem("apg_user", JSON.stringify(res.data));
     setUser(res.data);
+    if (res.data?.preferred_language === "ta" || res.data?.preferred_language === "en") {
+      setLanguage(res.data.preferred_language, { explicit: true });
+    }
     return res.data;
   };
 
@@ -124,6 +168,7 @@ export function AuthProvider({ children }) {
         startGuestSession,
         sendOtp,
         verifyOtp,
+        loginWithFirebasePhone,
         setPin,
         loginWithPin,
         registerDealer,

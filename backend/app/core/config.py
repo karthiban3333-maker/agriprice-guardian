@@ -36,20 +36,26 @@ class Settings(BaseSettings):
     MSG91_AUTH_KEY: str = ""
     MSG91_TEMPLATE_ID: str = ""
 
-    # Optional Supabase Integration (server-side only)
+    # Supabase Integration (server-side only)
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_JWT_SECRET: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "stock-photos"
 
-    # Optional Official Government API (data.gov.in AGMARKNET) - strictly server-side
+    # Official Government API (data.gov.in AGMARKNET) - strictly server-side
     DATA_GOV_IN_API_KEY: str = ""
     DATA_GOV_IN_RESOURCE_ID: str = "9ef84268-d588-465a-a308-a864a43d0070"
 
     # Firebase Integration (agri-c33a1)
     FIREBASE_PROJECT_ID: str = "agri-c33a1"
     FIREBASE_SERVICE_ACCOUNT_JSON: str = ""
+    FIREBASE_STORAGE_BUCKET: str = ""
     FCM_SERVER_KEY: str = ""
+
+    # Protected stock photo storage (non-public local fallback + 2 MB cap)
+    PHOTO_STORAGE_DIR: str = "./private_uploads/stock_photos"
+    MAX_STOCK_PHOTO_BYTES: int = 2 * 1024 * 1024
 
     # Preconfigured Admin Initialization
     DEFAULT_ADMIN_EMAIL: str = "admin@agriprice.in"

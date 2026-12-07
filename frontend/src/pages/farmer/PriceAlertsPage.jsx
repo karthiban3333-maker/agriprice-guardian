@@ -4,22 +4,20 @@ import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useOffline } from "../../context/OfflineContext";
-import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
+import { usePreferences } from "../../context/PreferencesContext";
+import { formatDate, getErrorMessage } from "../../utils/format";
+import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i18n";
 import { Card, LoadingState, ErrorState, ConfirmDialog } from "../../components/UI";
 import SaveAccountModal from "../../components/SaveAccountModal";
-
-const CONDITIONS = [
-  { value: "target_reached", label: "Target price reached (>= target)" },
-  { value: "rises_above", label: "Price rises above target" },
-  { value: "drops_below", label: "Price drops below target" },
-  { value: "rises_by_percent", label: "Price rises by selected %" },
-  { value: "better_net_return", label: "Better estimated net-return opportunity" },
-];
+import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
+import GuestSignInPrompt from "../../components/GuestSignInPrompt";
 
 export default function PriceAlertsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
   const { isOnline } = useOffline();
+  const { language, t } = usePreferences();
+
   const [alerts, setAlerts] = useState([]);
   const [crops, setCrops] = useState([]);
   const [mandis, setMandis] = useState([]);
@@ -31,12 +29,23 @@ export default function PriceAlertsPage() {
   const [form, setForm] = useState({
     crop_id: "",
     mandi_id: "",
-    target_price: "2500",
+    target_price_kg: 30,
     condition: "rises_above",
-    percentage_threshold: "5",
+    percentage_threshold: 5,
   });
 
+  const conditions = [
+    { value: "rises_above", label: language === "ta" ? "விலை இலக்குக்கு மேல் உயரும்போது" : "Price rises above target" },
+    { value: "target_reached", label: language === "ta" ? "இலக்கு விலையை அடையும்போது" : "Target price reached" },
+    { value: "drops_below", label: language === "ta" ? "விலை இலக்குக்கு கீழ் குறையும்போது" : "Price drops below target" },
+    { value: "rises_by_percent", label: language === "ta" ? "குறிப்பிட்ட % உயரும்போது" : "Price rises by %" },
+  ];
+
   const loadData = async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -45,14 +54,14 @@ export default function PriceAlertsPage() {
         api.get("/api/crops"),
         api.get("/api/mandis"),
       ]);
-      setAlerts(aRes.data);
-      setCrops(cRes.data);
-      setMandis(mRes.data);
-      if (cRes.data.length > 0 && !form.crop_id) {
+      setAlerts(aRes.data || []);
+      setCrops(cRes.data || []);
+      setMandis(mRes.data || []);
+      if (cRes.data?.length > 0 && !form.crop_id) {
         setForm((f) => ({ ...f, crop_id: cRes.data[0].id }));
       }
     } catch (err) {
-      setError(getErrorMessage(err));
+      setError(getErrorMessage(err, language));
     } finally {
       setLoading(false);
     }
@@ -60,7 +69,7 @@ export default function PriceAlertsPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [user?.id]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -72,25 +81,24 @@ export default function PriceAlertsPage() {
       await api.post("/api/alerts", {
         crop_id: form.crop_id,
         mandi_id: form.mandi_id || null,
-        target_price: Number(form.target_price),
+        target_price: Number(form.target_price_kg) * 100,
         condition: form.condition,
         percentage_threshold: form.condition === "rises_by_percent" ? Number(form.percentage_threshold) : null,
         is_active: true,
       });
-      showToast("Price alert created and evaluated against latest verified prices.");
+      showToast(t("save"));
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
 
   const toggleActive = async (alert) => {
     try {
       await api.patch(`/api/alerts/${alert.id}`, { is_active: !alert.is_active });
-      showToast(`Alert ${!alert.is_active ? "activated" : "paused"}.`);
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
 
@@ -98,13 +106,22 @@ export default function PriceAlertsPage() {
     if (!deleteId) return;
     try {
       await api.delete(`/api/alerts/${deleteId}`);
-      showToast("Alert deleted.");
+      showToast(t("deleteBtn"));
       setDeleteId(null);
       loadData();
     } catch (err) {
-      showToast(getErrorMessage(err), "error");
+      showToast(getErrorMessage(err, language), "error");
     }
   };
+
+  if (!user) {
+    return (
+      <div className="space-y-5">
+        <FarmerSubpageHeader title={t("priceAlertsTitle")} subtitle={t("priceAlertsSub")} />
+        <GuestSignInPrompt />
+      </div>
+    );
+  }
 
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={loadData} />;
@@ -116,86 +133,100 @@ export default function PriceAlertsPage() {
         onClose={() => setShowSaveModal(false)}
         onSaved={() => loadData()}
       />
-      <div>
-        <h2 className="text-xl font-bold text-[#174D35]">My Price Alerts</h2>
-        <p className="text-xs text-slate-600 mt-0.5">
-          Alerts trigger deduplicated in-app notifications automatically when matching prices are imported or verified.
-        </p>
-      </div>
+      <FarmerSubpageHeader title={t("priceAlertsTitle")} subtitle={t("priceAlertsSub")} />
 
       <Card className="p-5">
-        <h3 className="text-sm font-bold text-[#174D35] mb-4 flex items-center gap-2">
-          <Plus className="w-4 h-4" /> Create New Price Alert
+        <h3 className="text-sm font-bold text-[#174D35] dark:text-emerald-200 mb-4 flex items-center gap-2">
+          <Plus className="w-4 h-4" /> {t("createAlertBtn")}
         </h3>
         <form onSubmit={handleCreate} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Crop</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("chooseCropLabel")}
+            </label>
             <select
               value={form.crop_id}
               onChange={(e) => setForm({ ...form, crop_id: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
             >
               {crops.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{localizeCropName(c, language)}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Mandi (Optional)</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("chooseMandiLabel")}
+            </label>
             <select
               value={form.mandi_id}
               onChange={(e) => setForm({ ...form, mandi_id: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
             >
-              <option value="">All Selected Markets</option>
+              <option value="">{t("allCropsOption")}</option>
               {mandis.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
+                <option key={m.id} value={m.id}>{localizeMandiName(m.name, language)}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Condition</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {t("priceAlerts")}
+            </label>
             <select
               value={form.condition}
               onChange={(e) => setForm({ ...form, condition: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+              className="w-full min-h-[48px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800"
             >
-              {CONDITIONS.map((c) => (
+              {conditions.map((c) => (
                 <option key={c.value} value={c.value}>{c.label}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              {form.condition === "rises_by_percent" ? "Rise Threshold (%)" : "Target Price (₹/qtl)"}
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              {form.condition === "rises_by_percent" ? "%" : t("perKgUnit")}
             </label>
-            {form.condition === "rises_by_percent" ? (
-              <input
-                type="number"
-                min={1}
-                step="0.5"
-                value={form.percentage_threshold}
-                onChange={(e) => setForm({ ...form, percentage_threshold: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-            ) : (
-              <input
-                type="number"
-                min={0}
-                required
-                value={form.target_price}
-                onChange={(e) => setForm({ ...form, target_price: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-            )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((f) =>
+                    f.condition === "rises_by_percent"
+                      ? { ...f, percentage_threshold: Math.max(1, Number(f.percentage_threshold) - 1) }
+                      : { ...f, target_price_kg: Math.max(1, Number(f.target_price_kg) - 2) }
+                  )
+                }
+                className="min-w-[44px] min-h-[48px] rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold text-sm"
+              >
+                -
+              </button>
+              <span className="flex-1 text-center font-extrabold text-sm">
+                {form.condition === "rises_by_percent"
+                  ? `${form.percentage_threshold}%`
+                  : `₹${form.target_price_kg}${t("perKgUnit")}`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((f) =>
+                    f.condition === "rises_by_percent"
+                      ? { ...f, percentage_threshold: Number(f.percentage_threshold) + 1 }
+                      : { ...f, target_price_kg: Number(f.target_price_kg) + 2 }
+                  )
+                }
+                className="min-w-[44px] min-h-[48px] rounded-xl bg-[#E8F3EA] text-[#174D35] font-extrabold text-sm"
+              >
+                +
+              </button>
+            </div>
           </div>
           <button
             type="submit"
             disabled={!isOnline}
-            title={!isOnline ? "Creating alerts is disabled while offline" : "Save Alert"}
-            className="py-2.5 px-4 rounded-xl bg-[#238653] text-white font-semibold text-sm hover:bg-[#174D35] disabled:opacity-50"
+            className="min-h-[48px] py-2.5 px-4 rounded-xl bg-[#238653] text-white font-extrabold text-sm hover:bg-[#174D35] disabled:opacity-50"
           >
-            {isOnline ? "Save Alert" : "Offline (Read-Only)"}
+            {t("save")}
           </button>
         </form>
       </Card>
@@ -208,32 +239,34 @@ export default function PriceAlertsPage() {
                 <BellRing className="w-5 h-5" />
               </div>
               <div>
-                <p className="font-bold text-sm text-[#1D2B24]">
-                  {a.crop_name} • {a.mandi_name}
+                <p className="font-bold text-sm text-[#1D2B24] dark:text-white">
+                  {localizeCropName(a.crop_name, language)} • {localizeMandiName(a.mandi_name, language)}
                 </p>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Condition: <strong>{a.condition.replaceAll("_", " ")}</strong> •{" "}
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   {a.condition === "rises_by_percent"
-                    ? `${a.percentage_threshold}% rise`
-                    : `Target ${formatINR(a.target_price)}/qtl`}
+                    ? `+${a.percentage_threshold}%`
+                    : formatPerKg(a.target_price, language)}
+                  {" • "}
+                  {formatDate(a.created_at, language)}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Created {formatDate(a.created_at)}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-center">
               <button
+                type="button"
                 onClick={() => toggleActive(a)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold ${
                   a.is_active ? "bg-[#E8F3EA] text-[#174D35]" : "bg-slate-100 text-slate-600"
                 }`}
               >
-                {a.is_active ? "Active" : "Paused"}
+                {a.is_active ? (language === "ta" ? "செயலில்" : "Active") : (language === "ta" ? "நிறுத்தம்" : "Paused")}
               </button>
               <button
+                type="button"
                 onClick={() => setDeleteId(a.id)}
-                className="p-2 rounded-xl text-red-600 hover:bg-red-50"
-                title="Delete alert"
+                className="min-w-[44px] min-h-[44px] rounded-xl text-red-600 hover:bg-red-50 flex items-center justify-center"
+                aria-label={t("deleteBtn")}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -244,9 +277,9 @@ export default function PriceAlertsPage() {
 
       <ConfirmDialog
         open={Boolean(deleteId)}
-        title="Delete Price Alert?"
-        message="This alert rule will be removed and will no longer evaluate future mandi prices."
-        confirmLabel="Delete Alert"
+        title={t("deleteBtn")}
+        message={t("priceAlertsSub")}
+        confirmLabel={t("deleteBtn")}
         danger
         onConfirm={confirmDelete}
         onCancel={() => setDeleteId(null)}

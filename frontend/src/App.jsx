@@ -1,10 +1,12 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { PreferencesProvider } from "./context/PreferencesContext";
 import { OfflineProvider } from "./context/OfflineContext";
 import { LoadingState } from "./components/UI";
+import LanguagePickerOverlay from "./components/LanguagePickerOverlay";
+import { warmUpBackend } from "./services/api";
 
 // Public & Auth (lightweight entry routes)
 import LandingPage from "./pages/public/LandingPage";
@@ -59,10 +61,13 @@ const AdminAlertsPage = lazy(() => import("./pages/admin/AdminAlertsPage"));
 const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 
-function RoleRoute({ allowedRole, redirectTo, children }) {
+function RoleRoute({ allowedRole, redirectTo, allowGuest = false, children }) {
   const { user, loading } = useAuth();
-  if (loading) return <LoadingState message="Verifying session..." />;
-  if (!user) return <Navigate to={redirectTo} replace />;
+  if (loading) return <LoadingState />;
+  if (!user) {
+    if (allowGuest) return children;
+    return <Navigate to={redirectTo} replace />;
+  }
   if (user.role !== allowedRole) {
     const dest = user.role === "admin" ? "/admin" : user.role === "dealer" ? "/dealer" : "/farmer";
     return <Navigate to={dest} replace />;
@@ -71,12 +76,17 @@ function RoleRoute({ allowedRole, redirectTo, children }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
+
   return (
     <PreferencesProvider>
       <OfflineProvider>
         <AuthProvider>
           <ToastProvider>
             <BrowserRouter>
+              <LanguagePickerOverlay />
               <Suspense fallback={<LoadingState />}>
                 <Routes>
                   {/* Public Routes */}
@@ -90,11 +100,11 @@ export default function App() {
                   <Route path="/dealer/register" element={<DealerRegisterPage />} />
                   <Route path="/admin/login" element={<AdminLoginPage />} />
 
-                  {/* Farmer Protected Routes */}
+                  {/* Farmer Routes (open to guests with zero signup; auth actions prompt OTP) */}
                   <Route
                     path="/farmer"
                     element={
-                      <RoleRoute allowedRole="farmer" redirectTo="/login">
+                      <RoleRoute allowedRole="farmer" redirectTo="/login" allowGuest>
                         <FarmerLayout />
                       </RoleRoute>
                     }
