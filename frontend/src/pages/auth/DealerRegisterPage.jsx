@@ -14,8 +14,16 @@ export default function DealerRegisterPage() {
 
   const [mandis, setMandis] = useState([]);
   const [otpSent, setOtpSent] = useState(false);
+  const [demoOtpHint, setDemoOtpHint] = useState("");
+  const [resendSec, setResendSec] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (resendSec <= 0) return undefined;
+    const t = window.setTimeout(() => setResendSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendSec]);
   const [form, setForm] = useState({
     full_name: "",
     business_name: "",
@@ -37,12 +45,15 @@ export default function DealerRegisterPage() {
   }, []);
 
   const handleSendOtp = async () => {
+    if (resendSec > 0 || !form.phone.trim()) return;
     setError("");
     setSubmitting(true);
     try {
-      await sendOtp(form.phone, "dealer_register");
+      const res = await sendOtp(form.phone, "dealer_register");
       setOtpSent(true);
-      showToast("OTP sent! Check server console or Demo OTP.");
+      setResendSec(30);
+      setDemoOtpHint(res?.demo_mode ? String(res.demo_otp || "123456") : "");
+      showToast("OTP sent!");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -161,11 +172,11 @@ export default function DealerRegisterPage() {
                 <button
                   type="button"
                   onClick={handleSendOtp}
-                  disabled={submitting || !form.phone.trim()}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#174D35] text-white text-xs font-bold hover:bg-[#238653] flex items-center gap-1.5"
+                  disabled={submitting || !form.phone.trim() || resendSec > 0}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#174D35] text-white text-xs font-bold hover:bg-[#238653] disabled:opacity-60 flex items-center gap-1.5"
                 >
                   <Phone className="w-4 h-4" />
-                  <span>{otpSent ? "Resend OTP" : "Send OTP"}</span>
+                  <span>{otpSent ? (resendSec > 0 ? `Resend (${resendSec}s)` : "Resend OTP") : "Send OTP"}</span>
                 </button>
               </div>
             </div>
@@ -176,12 +187,20 @@ export default function DealerRegisterPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">6-Digit OTP *</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
                     required
                     value={form.otp}
-                    onChange={(e) => setForm({ ...form, otp: e.target.value })}
+                    onChange={(e) => setForm({ ...form, otp: e.target.value.replace(/\D/g, "").slice(0, 6) })}
                     placeholder="6-digit OTP"
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold tracking-widest"
                   />
+                  {demoOtpHint && (
+                    <p className="mt-1.5 text-xs font-bold text-[#174D35] bg-[#E8F3EA] px-2.5 py-1 rounded-lg">
+                      Demo OTP: {demoOtpHint}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit PIN (Optional)</label>

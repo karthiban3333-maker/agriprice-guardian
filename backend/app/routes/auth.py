@@ -1,9 +1,12 @@
+import logging
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from app.core.config import settings
 from app.core.security import (
@@ -107,7 +110,21 @@ def issue_and_send_otp(db: Session, phone: str, purpose: str = "login") -> dict:
     db.commit()
 
     provider = get_sms_provider()
-    delivery = provider.send_otp(norm_phone, code)
+    try:
+        delivery = provider.send_otp(norm_phone, code)
+    except Exception as exc:
+        logger.error("OTP delivery failed for %s via %s: %s", norm_phone, settings.SMS_PROVIDER, exc)
+        # Do not consume the rate-limit window when the SMS provider fails to send
+        db.delete(record)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={
+                "code": "SMS_DELIVERY_FAILED",
+                "message": "Could not deliver OTP SMS right now. Please try again in a moment.",
+            },
+        )
+
     resp = {
         "sent": True,
         "phone": norm_phone,
@@ -116,6 +133,7 @@ def issue_and_send_otp(db: Session, phone: str, purpose: str = "login") -> dict:
     }
     if settings.DEMO_OTP.strip():
         resp["demo_mode"] = True
+        resp["demo_otp"] = settings.DEMO_OTP.strip()
     return resp
 
 

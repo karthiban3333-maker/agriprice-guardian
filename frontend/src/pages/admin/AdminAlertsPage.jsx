@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../../services/api";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminAlertsPage() {
   const [data, setData] = useState(null);
@@ -25,7 +25,7 @@ export default function AdminAlertsPage() {
     loadAlerts();
   }, []);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadAlerts} />;
 
   return (

@@ -6,7 +6,6 @@ import {
   Sprout,
   MapPin,
   IndianRupee,
-  Upload,
   CheckSquare,
   AlertTriangle,
   BellRing,
@@ -16,7 +15,6 @@ import {
   Menu,
   X,
   ShieldCheck,
-  Store,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import OfflineBanner from "../components/OfflineBanner";
@@ -24,11 +22,9 @@ import OfflineBanner from "../components/OfflineBanner";
 const adminNav = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
   { to: "/admin/farmers", label: "Farmer Management", icon: Users },
-  { to: "/admin/dealers", label: "Mandi Dealers", icon: Store },
   { to: "/admin/crops", label: "Crop Management", icon: Sprout },
-  { to: "/admin/mandis", label: "Mandi Management", icon: MapPin },
+  { to: "/admin/mandis", label: "Mandis & Dealers", icon: MapPin },
   { to: "/admin/prices", label: "Market Price Management", icon: IndianRupee },
-  { to: "/admin/import", label: "CSV Data Import", icon: Upload },
   { to: "/admin/verification", label: "Data Verification", icon: CheckSquare },
   { to: "/admin/anomalies", label: "Anomaly Monitoring", icon: AlertTriangle },
   { to: "/admin/alerts", label: "Alert Monitoring", icon: BellRing },

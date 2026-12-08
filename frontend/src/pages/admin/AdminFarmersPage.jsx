@@ -3,7 +3,7 @@ import { Search, UserCheck, UserX } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminFarmersPage() {
   const { showToast } = useToast();
@@ -70,7 +70,7 @@ export default function AdminFarmersPage() {
       </div>
 
       {loading ? (
-        <LoadingState />
+        <SkeletonDashboard />
       ) : error ? (
         <ErrorState message={error} onRetry={loadFarmers} />
       ) : (

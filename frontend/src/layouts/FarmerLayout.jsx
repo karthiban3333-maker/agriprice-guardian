@@ -15,6 +15,7 @@ import OfflineBanner from "../components/OfflineBanner";
 import VoiceAssistant from "../components/VoiceAssistant";
 import SaveAccountModal from "../components/SaveAccountModal";
 import LanguageToggleButton from "../components/LanguageToggleButton";
+import NotificationBell from "../components/NotificationBell";
 
 export default function FarmerLayout() {
   const { user, refreshMe } = useAuth();
@@ -52,8 +53,9 @@ export default function FarmerLayout() {
           </span>
         </Link>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <LanguageToggleButton />
+          <NotificationBell role="farmer" />
 
           {!user ? (
             <button

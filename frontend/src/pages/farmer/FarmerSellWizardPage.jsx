@@ -1,23 +1,29 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Camera,
   CheckCircle2,
   ImagePlus,
   Loader2,
+  Lock,
+  MapPin,
+  MessageSquare,
   Mic,
   MicOff,
+  Navigation,
+  PhoneCall,
   RefreshCw,
   RotateCcw,
   Send,
   Store,
+  Ticket,
   TrendingUp,
 } from "lucide-react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { usePreferences } from "../../context/PreferencesContext";
-import { formatINR, getErrorMessage } from "../../utils/format";
+import { formatDate, formatINR, getErrorMessage, toWhatsAppNumber } from "../../utils/format";
 import {
   getCropEmoji,
   parseVoiceCrop,
@@ -26,12 +32,14 @@ import {
 import {
   formatPerKg,
   localizeCropName,
+  localizeDistrict,
   localizeMandiName,
 } from "../../utils/i18n";
 import { Card } from "../../components/UI";
 import FarmHeaderStrip from "../../components/FarmHeaderStrip";
 import LanguageToggleButton from "../../components/LanguageToggleButton";
 import SaveAccountModal from "../../components/SaveAccountModal";
+import { triggerNotificationsRefresh } from "../../components/NotificationBell";
 
 const QUICK_WEIGHTS = [100, 250, 500, 1000, 2000];
 
@@ -114,6 +122,9 @@ export default function FarmerSellWizardPage() {
   const { showToast } = useToast();
   const { language, t } = usePreferences();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const preCropId = searchParams.get("crop_id") || "";
+  const preMandiId = searchParams.get("mandi_id") || "";
 
   const SpeechRecognition =
     typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -124,6 +135,7 @@ export default function FarmerSellWizardPage() {
   const [loadingCrops, setLoadingCrops] = useState(true);
 
   const [selectedCrop, setSelectedCrop] = useState(null);
+  const [preferredMandiId, setPreferredMandiId] = useState(preMandiId);
   const [quantityKg, setQuantityKg] = useState(500);
   const [grade, setGrade] = useState("B");
 
@@ -138,11 +150,13 @@ export default function FarmerSellWizardPage() {
   const [uploadFailed, setUploadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [matchingError, setMatchingError] = useState("");
-  const [bestBuyer, setBestBuyer] = useState(null);
+  const [buyers, setBuyers] = useState([]);
+  const [totalMatches, setTotalMatches] = useState(0);
+  const [resultSort, setResultSort] = useState("profit"); // profit | distance
   const [matchLoaded, setMatchLoaded] = useState(false);
 
-  const [sendingInterest, setSendingInterest] = useState(false);
-  const [interestSent, setInterestSent] = useState(false);
+  const [sendingBidId, setSendingBidId] = useState("");
+  const [sentBidIds, setSentBidIds] = useState({});
 
   // Guest OTP prompt continuing automatically after verification
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -158,10 +172,24 @@ export default function FarmerSellWizardPage() {
   useEffect(() => {
     api
       .get("/api/crops")
-      .then((res) => setCrops(res.data || []))
+      .then((res) => {
+        const list = res.data || [];
+        setCrops(list);
+        if (preCropId) {
+          const found = list.find((c) => c.id === preCropId);
+          if (found) {
+            setSelectedCrop(found);
+            setStep(2);
+          }
+        }
+      })
       .catch(() => {})
       .finally(() => setLoadingCrops(false));
-  }, []);
+  }, [preCropId]);
+
+  useEffect(() => {
+    if (preMandiId) setPreferredMandiId(preMandiId);
+  }, [preMandiId]);
 
   // Check camera permission cleanly so blocked cameras immediately reveal the gallery guide
   useEffect(() => {
@@ -219,14 +247,27 @@ export default function FarmerSellWizardPage() {
     cameraInputRef.current?.click();
   };
 
-  const fetchBestBuyerForStock = async (stockId) => {
+  const fetchBestBuyerForStock = async (stockId, sortMode = resultSort) => {
     setMatchLoaded(false);
     setMatchingError("");
     const res = await api.get("/api/matching/best-buyers", {
-      params: { stock_id: stockId },
+      params: {
+        stock_id: stockId,
+        sort: sortMode,
+        limit: 5,
+        ...(preferredMandiId ? { preferred_mandi_id: preferredMandiId } : {}),
+      },
     });
-    const buyers = res.data?.buyers || [];
-    setBestBuyer(buyers[0] || null);
+    const list = res.data?.buyers || [];
+    setBuyers(list);
+    setTotalMatches(res.data?.total_matches ?? list.length);
+    const initialSent = {};
+    list.forEach((b) => {
+      if (b.interest_status === "pending" || b.interest_status === "accepted") {
+        initialSent[b.bid_id] = true;
+      }
+    });
+    setSentBidIds((prev) => ({ ...prev, ...initialSent }));
     setMatchLoaded(true);
   };
 
@@ -310,20 +351,44 @@ export default function FarmerSellWizardPage() {
     }
   };
 
-  const handleSendToBestBuyer = async () => {
-    if (!createdStockId || !bestBuyer) return;
-    setSendingInterest(true);
+  const handleSendToDealer = async (buyer) => {
+    if (!createdStockId || !buyer) return;
+    setSendingBidId(buyer.bid_id);
     try {
       await api.post("/api/farmer/interests", {
         farmer_stock_id: createdStockId,
-        bid_id: bestBuyer.bid_id,
+        bid_id: buyer.bid_id,
       });
-      setInterestSent(true);
+      setSentBidIds((prev) => ({ ...prev, [buyer.bid_id]: true }));
+      triggerNotificationsRefresh();
       showToast(t("sellSentToDealer"));
     } catch (err) {
       showToast(getErrorMessage(err, language), "error");
     } finally {
-      setSendingInterest(false);
+      setSendingBidId("");
+    }
+  };
+
+  const sortedBuyers = useMemo(() => {
+    const arr = [...buyers];
+    arr.sort((a, b) => {
+      if (preferredMandiId) {
+        const aPref = a.mandi_id === preferredMandiId ? 0 : 1;
+        const bPref = b.mandi_id === preferredMandiId ? 0 : 1;
+        if (aPref !== bPref) return aPref - bPref;
+      }
+      if (resultSort === "distance") {
+        return Number(a.distance_km ?? 999999) - Number(b.distance_km ?? 999999);
+      }
+      return Number(b.estimated_net_return ?? 0) - Number(a.estimated_net_return ?? 0);
+    });
+    return arr;
+  }, [buyers, resultSort, preferredMandiId]);
+
+  const handleSortToggle = (nextSort) => {
+    setResultSort(nextSort);
+    if (createdStockId && photoUploaded) {
+      fetchBestBuyerForStock(createdStockId, nextSort).catch(() => {});
     }
   };
 
@@ -369,17 +434,12 @@ export default function FarmerSellWizardPage() {
       : t("sellStep4Title");
 
   const handleBackStep = () => {
-    if (step > 1 && !interestSent) {
+    if (step > 1) {
       setStep((s) => s - 1);
     } else {
       navigate("/farmer");
     }
   };
-
-  const activeBuyerPricePerKg = bestBuyer
-    ? Number(bestBuyer.price_per_kg ?? Math.round(Number(bestBuyer.price_per_quintal || 0) / 100))
-    : 0;
-  const totalForNKg = Math.round(activeBuyerPricePerKg * Number(quantityKg || 0));
 
   return (
     <div className="space-y-5">
@@ -401,7 +461,7 @@ export default function FarmerSellWizardPage() {
       />
 
       {/* Explicit step back button for steps 2-4 when needed */}
-      {step > 1 && !interestSent && (
+      {step > 1 && (
         <button
           type="button"
           onClick={handleBackStep}
@@ -734,76 +794,225 @@ export default function FarmerSellWizardPage() {
                 {t("retry")}
               </button>
             </Card>
-          ) : interestSent ? (
-            <Card className="p-7 text-center space-y-4 bg-[#E8F3EA] dark:bg-emerald-950/60 border-2 border-[#238653]">
-              <CheckCircle2 className="w-14 h-14 text-[#238653] mx-auto" />
-              <div className="space-y-1">
-                <h3 className="text-2xl font-extrabold text-[#174D35] dark:text-emerald-200">
-                  {t("sellSentToDealer")}
-                </h3>
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  {t("sellSentSub")}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate("/farmer")}
-                className="w-full min-h-[60px] rounded-2xl bg-[#174D35] text-white font-extrabold text-base hover:bg-[#238653]"
-              >
-                {t("sellBackToHome")}
-              </button>
-            </Card>
-          ) : matchLoaded && bestBuyer ? (
-            <Card className="p-5 sm:p-6 space-y-5 border-2 border-[#238653] bg-white dark:bg-slate-900">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F3EA] text-[#174D35] text-xs font-extrabold">
-                <Store className="w-4 h-4" /> {t("sellBestBuyerBadge")}
+          ) : matchLoaded && sortedBuyers.length > 0 ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-[#174D35] dark:text-emerald-200">
+                  {t("sellTopCountTitle", { count: sortedBuyers.length })}
+                </h2>
               </div>
 
-              <div className="space-y-1">
-                <h3 className="text-xl sm:text-2xl font-extrabold text-[#1D2B24] dark:text-white">
-                  {bestBuyer.business_name}
-                </h3>
-                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {localizeMandiName(bestBuyer.mandi_name, language)} •{" "}
-                  {t("kmAway", { km: bestBuyer.distance_km })}
-                </p>
-              </div>
-
-              <div className="p-5 rounded-3xl bg-[#E8F3EA] dark:bg-emerald-950/50 text-center space-y-1">
-                <p className="text-4xl sm:text-5xl font-extrabold text-[#174D35] dark:text-emerald-200">
-                  {formatPerKg(activeBuyerPricePerKg, language, { isPerKg: true })}
-                </p>
-                <p className="text-sm font-bold text-[#238653] dark:text-emerald-300 pt-1">
-                  {t("sellTotalForKg", { kg: quantityKg })}{" "}
-                  <span className="text-lg font-extrabold text-[#174D35] dark:text-white">
-                    {formatINR(totalForNKg)}
-                  </span>
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={sendingInterest}
-                onClick={handleSendToBestBuyer}
-                className="w-full min-h-[68px] rounded-2xl bg-[#238653] text-white font-extrabold text-lg hover:bg-[#174D35] disabled:opacity-60 flex items-center justify-center gap-2.5 shadow-md"
-              >
-                {sendingInterest ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Send className="w-5 h-5" />
-                )}
-                <span>{t("sellToThisBuyer")}</span>
-              </button>
-
-              <div className="text-center">
-                <Link
-                  to={`/farmer/best-buyers?stock_id=${createdStockId}`}
-                  className="text-xs font-bold text-[#174D35] dark:text-emerald-300 underline"
+              {/* Two big toggle buttons above the list */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleSortToggle("profit")}
+                  className={`min-h-[56px] px-3 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 border-2 transition-colors ${
+                    resultSort === "profit"
+                      ? "bg-[#E7A83E] text-[#1D2B24] border-[#E7A83E]"
+                      : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700"
+                  }`}
                 >
-                  {t("sellSeeOtherBuyers")} →
-                </Link>
+                  <TrendingUp className="w-5 h-5 shrink-0" />
+                  <span>{t("sellSortProfit")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSortToggle("distance")}
+                  className={`min-h-[56px] px-3 rounded-2xl font-extrabold text-sm flex items-center justify-center gap-2 border-2 transition-colors ${
+                    resultSort === "distance"
+                      ? "bg-[#174D35] text-white border-[#174D35]"
+                      : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  <MapPin className="w-5 h-5 shrink-0" />
+                  <span>{t("sellSortNearby")}</span>
+                </button>
               </div>
-            </Card>
+
+              {sortedBuyers.map((b, idx) => {
+                const rank = idx + 1;
+                const priceKg = Number(
+                  b.price_per_kg ?? Math.round(Number(b.price_per_quintal || 0) / 100)
+                );
+                const totalAmount = Math.round(priceKg * Number(quantityKg || 0));
+                const isAccepted = b.interest_status === "accepted";
+                const isSent = Boolean(sentBidIds[b.bid_id]) || b.interest_status === "pending" || isAccepted;
+                const isBusy = sendingBidId === b.bid_id;
+
+                return (
+                  <Card
+                    key={b.bid_id}
+                    className={`p-4 sm:p-5 space-y-4 bg-white dark:bg-slate-900 ${
+                      rank === 1
+                        ? "border-2 border-[#238653] shadow-md"
+                        : "border border-emerald-900/15 dark:border-slate-700"
+                    }`}
+                  >
+                    {/* Header: Rank Badge & Dealer Name */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span
+                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-extrabold mb-1.5 ${
+                            rank === 1
+                              ? "bg-[#174D35] text-[#E7A83E]"
+                              : "bg-[#E8F3EA] text-[#174D35]"
+                          }`}
+                        >
+                          <Store className="w-3.5 h-3.5" />
+                          <span>{rank === 1 ? t("sellBestBadgeNum1") : `#${rank}`}</span>
+                        </span>
+                        <h3 className="text-lg sm:text-xl font-extrabold text-[#1D2B24] dark:text-white truncate">
+                          {b.business_name}
+                        </h3>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <p className="text-2xl sm:text-3xl font-extrabold text-[#174D35] dark:text-emerald-200 leading-none">
+                          {formatPerKg(priceKg, language, { isPerKg: true })}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* LOCATION + Directions link */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-[#F6F8F5] dark:bg-slate-800/70">
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-[#1D2B24] dark:text-white truncate">
+                          {localizeMandiName(b.mandi_name, language)}
+                          {b.mandi_district ? ` • ${localizeDistrict(b.mandi_district, language)}` : ""}
+                        </p>
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          {t("kmAway", { km: b.distance_km })}
+                        </p>
+                      </div>
+                      {b.mandi_latitude !== null && b.mandi_longitude !== null && (
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1&destination=${b.mandi_latitude},${b.mandi_longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-[#174D35]/20 text-[#174D35] dark:text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-[#E8F3EA] shrink-0"
+                        >
+                          <Navigation className="w-3.5 h-3.5" />
+                          <span>{t("directionsLabel")}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    {/* Total Money + Min Grade + Valid Until */}
+                    <div className="grid grid-cols-3 gap-2 text-center bg-[#E8F3EA]/70 dark:bg-emerald-950/40 p-3 rounded-2xl">
+                      <div>
+                        <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {t("sellTotalForKg", { kg: quantityKg })}
+                        </span>
+                        <span className="block text-base sm:text-lg font-extrabold text-[#174D35] dark:text-emerald-200">
+                          {formatINR(totalAmount)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {t("sellMinGradeLabel")}
+                        </span>
+                        <span className="block text-sm font-extrabold text-[#1D2B24] dark:text-white">
+                          {b.grade || "ANY"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {t("sellValidUntilLabel")}
+                        </span>
+                        <span className="block text-xs font-bold text-[#1D2B24] dark:text-white">
+                          {formatDate(b.valid_until, language)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* CONTACT (Privacy rule: phone hidden until accepted) */}
+                    {isAccepted && b.dealer_phone ? (
+                      <div className="p-3.5 rounded-2xl bg-[#E8F3EA] dark:bg-emerald-950/60 border border-[#238653] space-y-2.5">
+                        {b.token_no && (
+                          <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#174D35] dark:text-emerald-200">
+                            <Ticket className="w-4 h-4 shrink-0" />
+                            <span>
+                              {t("homeTokenFormat", {
+                                mandi: localizeMandiName(b.mandi_name, language),
+                                date: formatDate(b.slot_date, language),
+                                slot: b.slot_label || t("homeTokenNoSlot"),
+                                token: b.token_no,
+                              })}
+                            </span>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-2 gap-2">
+                          <a
+                            href={`tel:${b.dealer_phone}`}
+                            className="min-h-[52px] rounded-xl bg-[#174D35] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 hover:bg-[#238653]"
+                          >
+                            <PhoneCall className="w-4 h-4" />
+                            <span>{t("callDealer")}</span>
+                          </a>
+                          <a
+                            href={`https://wa.me/${toWhatsAppNumber(b.dealer_phone)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[52px] rounded-xl bg-[#25D366] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-600"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                            <span>{t("whatsappDealer")}</span>
+                          </a>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-[#174D35] dark:text-emerald-300" />
+                        <span>{t("sellPhoneLockedNote")}</span>
+                      </div>
+                    )}
+
+                    {/* REQUEST Button */}
+                    <button
+                      type="button"
+                      disabled={isSent || isBusy}
+                      onClick={() => handleSendToDealer(b)}
+                      className={`w-full min-h-[60px] rounded-2xl font-extrabold text-base flex items-center justify-center gap-2 transition-colors ${
+                        isSent
+                          ? "bg-[#E8F3EA] text-[#174D35] border-2 border-[#238653]/30 cursor-not-allowed"
+                          : "bg-[#238653] text-white hover:bg-[#174D35] shadow-sm"
+                      }`}
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : isSent ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : (
+                        <Send className="w-5 h-5" />
+                      )}
+                      <span>{isSent ? t("sellRequestSentBtn") : t("sellSendRequestBtn")}</span>
+                    </button>
+                  </Card>
+                );
+              })}
+
+              {Object.keys(sentBidIds).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/farmer")}
+                  className="w-full min-h-[56px] rounded-2xl bg-[#174D35] text-white font-extrabold text-base hover:bg-[#238653]"
+                >
+                  {t("sellBackToHome")}
+                </button>
+              )}
+
+              {totalMatches > sortedBuyers.length && (
+                <div className="text-center">
+                  <Link
+                    to={`/farmer/best-buyers?stock_id=${createdStockId}`}
+                    className="text-xs font-bold text-[#174D35] dark:text-emerald-300 underline"
+                  >
+                    {t("sellSeeOtherBuyers")} →
+                  </Link>
+                </div>
+              )}
+            </div>
           ) : matchLoaded ? (
             <Card className="p-6 text-center space-y-4">
               <p className="text-lg font-extrabold text-[#174D35] dark:text-emerald-200">

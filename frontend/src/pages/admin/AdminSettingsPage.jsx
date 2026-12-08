@@ -1,21 +1,34 @@
 import React, { useEffect, useState } from "react";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
-import { Card, LoadingState } from "../../components/UI";
+import { getErrorMessage } from "../../utils/format";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminSettingsPage() {
   const { user } = useAuth();
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadHealth = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.get("/api/health");
+      setHealth(res.data);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api.get("/api/health").then((res) => {
-      setHealth(res.data);
-      setLoading(false);
-    });
+    loadHealth();
   }, []);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
+  if (error) return <ErrorState message={error} onRetry={loadHealth} />;
 
   return (
     <div className="max-w-2xl space-y-6">

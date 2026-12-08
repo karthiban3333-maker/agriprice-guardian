@@ -62,7 +62,7 @@ npm run dev
 See `backend/.env.example`:
 - `DATABASE_URL` — Defaults to `sqlite:///./agriprice_guardian.db`; set to Supabase PostgreSQL URI in production.
 - `SECRET_KEY` — JWT signing secret (`30d` sessions for farmers/dealers, `24h` for admin).
-- `SMS_PROVIDER`, `DEMO_OTP`, `FAST2SMS_API_KEY`, `MSG91_AUTH_KEY` — Phone OTP delivery settings (`console` dev provider by default).
+- `SMS_PROVIDER`, `DEMO_OTP`, `FAST2SMS_API_KEY`, `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` — Phone OTP delivery settings (`console` logs to server stdout only and never reaches phones; `DEMO_OTP=123456` enables hackathon demo OTP mode returning `demo_mode=true`; `fast2sms` and `msg91` dispatch real SMS with HTTP 502 fallback without consuming rate limit if delivery fails).
 - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` — Optional Supabase production integration (server-side only).
 - `DATA_GOV_IN_API_KEY` — Optional official AGMARKNET API key (server-side only).
 - `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `FCM_SERVER_KEY` — Firebase project (`agri-c33a1`) & optional Cloud Messaging / Firestore bridge.

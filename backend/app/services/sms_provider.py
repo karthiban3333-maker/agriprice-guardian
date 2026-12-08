@@ -56,6 +56,23 @@ class ConsoleSMSProvider(SMSProvider):
 class Fast2SMSProvider(SMSProvider):
     """Fast2SMS OTP API adapter (requires FAST2SMS_API_KEY)."""
 
+    @staticmethod
+    def _validate_response(resp: httpx.Response, label: str) -> dict:
+        body_preview = (resp.text or "")[:500]
+        logger.info("[AgriPrice SMS:%s] status=%s body=%s", label, resp.status_code, body_preview)
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:%s FAILED] status=%s body=%s", label, resp.status_code, body_preview)
+            raise RuntimeError(f"Fast2SMS HTTP {resp.status_code}: {body_preview}")
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        if isinstance(data, dict) and data.get("return") is False:
+            msg = data.get("message") or body_preview
+            logger.error("[AgriPrice SMS:%s REJECTED] body=%s", label, body_preview)
+            raise RuntimeError(f"Fast2SMS rejected message: {msg}")
+        return data if isinstance(data, dict) else {"raw": body_preview}
+
     def send_otp(self, phone: str, otp: str) -> dict:
         if not settings.FAST2SMS_API_KEY:
             raise RuntimeError("FAST2SMS_API_KEY is not configured.")
@@ -70,10 +87,7 @@ class Fast2SMSProvider(SMSProvider):
             },
             timeout=10.0,
         )
-        logger.info("[AgriPrice SMS:Fast2SMS OTP] status=%s body=%s", resp.status_code, resp.text[:500])
-        if resp.status_code >= 400:
-            logger.error("[AgriPrice SMS:Fast2SMS OTP FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
-        resp.raise_for_status()
+        self._validate_response(resp, "Fast2SMS OTP")
         return {"provider": "fast2sms", "delivered": True, "response": resp.text[:300]}
 
     def send_message(self, phone: str, message: str) -> dict:
@@ -86,15 +100,29 @@ class Fast2SMSProvider(SMSProvider):
             json={"route": "q", "message": message, "numbers": number},
             timeout=10.0,
         )
-        logger.info("[AgriPrice SMS:Fast2SMS Msg] status=%s body=%s", resp.status_code, resp.text[:500])
-        if resp.status_code >= 400:
-            logger.error("[AgriPrice SMS:Fast2SMS Msg FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
-        resp.raise_for_status()
+        self._validate_response(resp, "Fast2SMS Msg")
         return {"provider": "fast2sms", "delivered": True, "response": resp.text[:300]}
 
 
 class MSG91Provider(SMSProvider):
     """MSG91 OTP API adapter (requires MSG91_AUTH_KEY & MSG91_TEMPLATE_ID)."""
+
+    @staticmethod
+    def _validate_response(resp: httpx.Response, label: str) -> dict:
+        body_preview = (resp.text or "")[:500]
+        logger.info("[AgriPrice SMS:%s] status=%s body=%s", label, resp.status_code, body_preview)
+        if resp.status_code >= 400:
+            logger.error("[AgriPrice SMS:%s FAILED] status=%s body=%s", label, resp.status_code, body_preview)
+            raise RuntimeError(f"MSG91 HTTP {resp.status_code}: {body_preview}")
+        try:
+            data = resp.json()
+        except Exception:
+            data = {}
+        if isinstance(data, dict) and str(data.get("type", "")).lower() == "error":
+            msg = data.get("message") or body_preview
+            logger.error("[AgriPrice SMS:%s REJECTED] body=%s", label, body_preview)
+            raise RuntimeError(f"MSG91 error: {msg}")
+        return data if isinstance(data, dict) else {"raw": body_preview}
 
     def send_otp(self, phone: str, otp: str) -> dict:
         if not settings.MSG91_AUTH_KEY:
@@ -111,10 +139,7 @@ class MSG91Provider(SMSProvider):
             json=payload,
             timeout=10.0,
         )
-        logger.info("[AgriPrice SMS:MSG91 OTP] status=%s body=%s", resp.status_code, resp.text[:500])
-        if resp.status_code >= 400:
-            logger.error("[AgriPrice SMS:MSG91 OTP FAILED] status=%s body=%s", resp.status_code, resp.text[:500])
-        resp.raise_for_status()
+        self._validate_response(resp, "MSG91 OTP")
         return {"provider": "msg91", "delivered": True, "response": resp.text[:300]}
 
     def send_message(self, phone: str, message: str) -> dict:

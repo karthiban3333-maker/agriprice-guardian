@@ -9,6 +9,7 @@ import { formatPerKg, localizeCropName, localizeMandiName } from "../../utils/i1
 import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI";
 import FarmerSubpageHeader from "../../components/FarmerSubpageHeader";
 import GuestSignInPrompt from "../../components/GuestSignInPrompt";
+import { triggerNotificationsRefresh } from "../../components/NotificationBell";
 
 export default function NotificationsPage() {
   const { user } = useAuth();
@@ -43,6 +44,7 @@ export default function NotificationsPage() {
     try {
       await api.patch(`/api/notifications/${id}/read`);
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, status: "read" } : n)));
+      triggerNotificationsRefresh();
     } catch (err) {
       showToast(getErrorMessage(err, language), "error");
     }
@@ -52,6 +54,7 @@ export default function NotificationsPage() {
     try {
       await api.patch("/api/notifications/read-all");
       setItems((prev) => prev.map((n) => ({ ...n, status: "read" })));
+      triggerNotificationsRefresh();
       showToast(t("markAllRead"));
     } catch (err) {
       showToast(getErrorMessage(err, language), "error");
@@ -75,6 +78,7 @@ export default function NotificationsPage() {
       <FarmerSubpageHeader
         title={t("notificationsTitle")}
         subtitle={t("notificationsSub")}
+        backTo={user?.role === "dealer" ? "/dealer" : "/farmer/more"}
         rightSlot={
           items.length > 0 ? (
             <button

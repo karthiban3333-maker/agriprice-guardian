@@ -894,6 +894,140 @@ class AgriPriceGuardianTests(unittest.TestCase):
             self.assertFalse(r_up.json()["user"]["is_guest"])
             self.assertEqual(r_up.json()["user"]["preferred_language"], "en")
 
+    def test_16_otp_flows_demo_console_expired_wrong_and_provider_502(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch, MagicMock
+        from app.core.config import settings
+        from app.database import SessionLocal
+        from app.models.models import OtpVerification
+        from app.services.sms_provider import ConsoleSMSProvider
+
+        orig_provider = settings.SMS_PROVIDER
+        orig_demo = settings.DEMO_OTP
+        orig_fast2 = settings.FAST2SMS_API_KEY
+        try:
+            # 1. Send with console provider -> verify success & wrong OTP rejection
+            settings.SMS_PROVIDER = "console"
+            settings.DEMO_OTP = ""
+            p1 = "9876508811"
+            r_send = self.client.post("/api/auth/otp/send", json={"phone": p1, "purpose": "login"})
+            self.assertEqual(r_send.status_code, 200, r_send.text)
+            self.assertEqual(r_send.json()["provider"], "console")
+            self.assertNotIn("demo_mode", r_send.json())
+            sent_code = ConsoleSMSProvider.last_sent["+919876508811"]
+
+            # Wrong OTP -> 400
+            r_wrong = self.client.post("/api/auth/otp/verify", json={"phone": p1, "otp": "000000"})
+            self.assertEqual(r_wrong.status_code, 400)
+
+            # Correct OTP -> 200 and normalizes 10-digit phone to +91
+            r_ok = self.client.post(
+                "/api/auth/otp/verify",
+                json={"phone": p1, "otp": sent_code, "full_name": "Console OTP Farmer"},
+            )
+            self.assertEqual(r_ok.status_code, 200, r_ok.text)
+            self.assertEqual(r_ok.json()["user"]["phone"], "+919876508811")
+
+            # 2. Expired OTP -> 400
+            p2 = "9876508822"
+            r_s2 = self.client.post("/api/auth/otp/send", json={"phone": p2, "purpose": "login"})
+            self.assertEqual(r_s2.status_code, 200)
+            exp_code = ConsoleSMSProvider.last_sent["+919876508822"]
+            db = SessionLocal()
+            try:
+                rec = db.query(OtpVerification).filter(OtpVerification.phone == "+919876508822").first()
+                rec.expires_at = datetime.utcnow() - timedelta(minutes=1)
+                db.commit()
+            finally:
+                db.close()
+            r_exp = self.client.post("/api/auth/otp/verify", json={"phone": p2, "otp": exp_code})
+            self.assertEqual(r_exp.status_code, 400)
+            self.assertIn("expired", r_exp.json()["detail"].lower())
+
+            # 3. Real SMS provider failure (Fast2SMS 200 with return=false) -> 502 and does NOT consume rate limit
+            settings.SMS_PROVIDER = "fast2sms"
+            settings.FAST2SMS_API_KEY = "dummy-key"
+            p3 = "9876508833"
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            mock_resp.text = '{"return": false, "message": "Invalid API Key"}'
+            mock_resp.json.return_value = {"return": False, "message": "Invalid API Key"}
+
+            with patch("app.services.sms_provider.httpx.post", return_value=mock_resp):
+                for _ in range(settings.OTP_RATE_LIMIT_PER_WINDOW + 1):
+                    r_fail = self.client.post("/api/auth/otp/send", json={"phone": p3, "purpose": "login"})
+                    self.assertEqual(r_fail.status_code, 502)
+
+            db = SessionLocal()
+            try:
+                leftover = db.query(OtpVerification).filter(OtpVerification.phone == "+919876508833").count()
+                self.assertEqual(leftover, 0)
+            finally:
+                db.close()
+
+            # 4. DEMO_OTP mode -> demo_mode=True and fixed code verifies
+            settings.SMS_PROVIDER = "console"
+            settings.DEMO_OTP = "123456"
+            p4 = "9876508844"
+            r_demo = self.client.post("/api/auth/otp/send", json={"phone": p4, "purpose": "register"})
+            self.assertEqual(r_demo.status_code, 200)
+            self.assertTrue(r_demo.json().get("demo_mode"))
+            r_demo_v = self.client.post("/api/auth/otp/verify", json={"phone": p4, "otp": "123456"})
+            self.assertEqual(r_demo_v.status_code, 200, r_demo_v.text)
+        finally:
+            settings.SMS_PROVIDER = orig_provider
+            settings.DEMO_OTP = orig_demo
+            settings.FAST2SMS_API_KEY = orig_fast2
+
+    def test_17_top5_matching_mandi_phone_and_dealer_notifications(self):
+        # Admin creates a mandi with contact_phone, then deletes it cleanly when no dealers linked
+        r_m = self.client.post(
+            "/api/admin/mandis",
+            json={
+                "name": "Temp Test Mandi",
+                "district": "Coimbatore",
+                "state": "Tamil Nadu",
+                "latitude": 11.05,
+                "longitude": 76.98,
+                "contact_phone": "+919876509999",
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(r_m.status_code, 201, r_m.text)
+        m_id = r_m.json()["id"]
+        self.assertEqual(r_m.json()["contact_phone"], "+919876509999")
+        r_del = self.client.delete(f"/api/admin/mandis/{m_id}", headers=self.admin_headers)
+        self.assertEqual(r_del.status_code, 204)
+
+        # Dealer notifications unread-count & best-buyers sort/limit=5
+        crops = self.client.get("/api/crops").json()
+        tomato = next(c for c in crops if "tomato" in c["name"].lower())
+        r_st = self.client.post(
+            "/api/stock",
+            json={"crop_id": tomato["id"], "quantity_kg": 500, "grade": "B"},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_st.status_code, 201)
+        stock_id = r_st.json()["id"]
+
+        r_prof = self.client.get(
+            "/api/matching/best-buyers",
+            params={"stock_id": stock_id, "sort": "profit", "limit": 5},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_prof.status_code, 200)
+        self.assertLessEqual(len(r_prof.json()["buyers"]), 5)
+
+        r_dist = self.client.get(
+            "/api/matching/best-buyers",
+            params={"stock_id": stock_id, "sort": "distance", "limit": 5},
+            headers=self.farmer_headers,
+        )
+        self.assertEqual(r_dist.status_code, 200)
+        dist_buyers = r_dist.json()["buyers"]
+        dists = [b["distance_km"] for b in dist_buyers]
+        self.assertEqual(dists, sorted(dists))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

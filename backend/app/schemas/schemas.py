@@ -54,7 +54,7 @@ class GuestAuthRequest(BaseModel):
 
 class OtpSendRequest(BaseModel):
     phone: str = Field(..., min_length=10, max_length=30)
-    purpose: Literal["login", "upgrade_guest", "dealer_register", "pin_reset"] = "login"
+    purpose: Literal["login", "register", "upgrade_guest", "dealer_register", "pin_reset"] = "login"
 
 
 class OtpVerifyRequest(BaseModel):
@@ -182,6 +182,7 @@ class MandiCreate(BaseModel):
     latitude: float = Field(..., ge=-90, le=90)
     longitude: float = Field(..., ge=-180, le=180)
     market_type: str = Field("Regulated Mandi", max_length=80)
+    contact_phone: Optional[str] = Field(None, max_length=30)
     is_active: bool = True
 
 
@@ -193,6 +194,7 @@ class MandiUpdate(BaseModel):
     latitude: Optional[float] = Field(None, ge=-90, le=90)
     longitude: Optional[float] = Field(None, ge=-180, le=180)
     market_type: Optional[str] = None
+    contact_phone: Optional[str] = Field(None, max_length=30)
     is_active: Optional[bool] = None
 
 
@@ -205,6 +207,7 @@ class MandiOut(BaseModel):
     latitude: float
     longitude: float
     market_type: str
+    contact_phone: Optional[str] = None
     is_active: bool
     created_at: datetime
 
@@ -447,7 +450,7 @@ class DealerProfileOut(BaseModel):
 
 
 class DealerStatusUpdateRequest(BaseModel):
-    status: Literal["pending", "approved", "rejected"]
+    status: Literal["pending", "approved", "rejected", "suspended"]
 
 
 class BuyBidCreate(BaseModel):

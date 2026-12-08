@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import api from "../../services/api";
 import { formatINR, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminAnomaliesPage() {
   const [data, setData] = useState(null);
@@ -26,7 +26,7 @@ export default function AdminAnomaliesPage() {
     loadAnomalies();
   }, []);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadAnomalies} />;
 
   return (

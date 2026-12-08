@@ -93,6 +93,7 @@ class Mandi(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     market_type = Column(String(80), nullable=False, default="Regulated Mandi")
+    contact_phone = Column(String(30), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 

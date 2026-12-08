@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Users, Sprout, MapPin, IndianRupee, CheckCircle2, Clock, BellRing, Upload } from "lucide-react";
+import { Users, Sprout, MapPin, IndianRupee, CheckCircle2, Clock, BellRing, Upload, X } from "lucide-react";
 import api from "../../services/api";
 import { formatDate, getErrorMessage } from "../../utils/format";
-import { Card, StatCard, LoadingState, ErrorState } from "../../components/UI";
+import { Card, StatCard, SkeletonDashboard, ErrorState } from "../../components/UI";
+import AdminCsvImportContent from "../../components/AdminCsvImportContent";
 
 export default function AdminOverviewPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const loadStats = async () => {
     setLoading(true);
@@ -26,15 +28,46 @@ export default function AdminOverviewPage() {
     loadStats();
   }, []);
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadStats} />;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[#1D2B24]">Administrator Overview</h2>
-        <p className="text-xs text-slate-600 mt-0.5">Live platform metrics from the AgriPrice Guardian database.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-[#1D2B24]">Administrator Overview</h2>
+          <p className="text-xs text-slate-600 mt-0.5">Live platform metrics from the AgriPrice Guardian database.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setImportModalOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#238653] text-white text-sm font-semibold hover:bg-[#174D35] shadow-sm"
+        >
+          <Upload className="w-4 h-4" />
+          <span>Import CSV</span>
+        </button>
       </div>
+
+      {importModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-emerald-900/15">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-[#F6F8F5]">
+              <h3 className="text-base font-bold text-[#174D35]">CSV Data Import &amp; Official Sync</h3>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                aria-label="Close modal"
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-200/70"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto flex-1">
+              <AdminCsvImportContent onImported={loadStats} />
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard title="Total Farmers" value={stats.total_farmers} icon={Users} accent="green" />

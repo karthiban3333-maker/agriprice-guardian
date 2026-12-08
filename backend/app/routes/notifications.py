@@ -11,6 +11,19 @@ from app.schemas.schemas import NotificationOut
 router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 
 
+@router.get("/unread-count")
+def get_unread_notification_count(
+    current_user: Profile = Depends(require_farmer_or_dealer),
+    db: Session = Depends(get_db),
+):
+    count = (
+        db.query(Notification)
+        .filter(Notification.user_id == current_user.id, Notification.status == "unread")
+        .count()
+    )
+    return {"unread_count": count}
+
+
 @router.get("", response_model=List[NotificationOut])
 def list_my_notifications(
     current_user: Profile = Depends(require_farmer_or_dealer),

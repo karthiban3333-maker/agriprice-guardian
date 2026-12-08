@@ -50,11 +50,9 @@ const DealerProfilePage = lazy(() => import("./pages/dealer/DealerProfilePage"))
 
 const AdminOverviewPage = lazy(() => import("./pages/admin/AdminOverviewPage"));
 const AdminFarmersPage = lazy(() => import("./pages/admin/AdminFarmersPage"));
-const AdminDealersPage = lazy(() => import("./pages/admin/AdminDealersPage"));
 const AdminCropsPage = lazy(() => import("./pages/admin/AdminCropsPage"));
 const AdminMandisPage = lazy(() => import("./pages/admin/AdminMandisPage"));
 const AdminPricesPage = lazy(() => import("./pages/admin/AdminPricesPage"));
-const AdminImportPage = lazy(() => import("./pages/admin/AdminImportPage"));
 const AdminVerificationPage = lazy(() => import("./pages/admin/AdminVerificationPage"));
 const AdminAnomaliesPage = lazy(() => import("./pages/admin/AdminAnomaliesPage"));
 const AdminAlertsPage = lazy(() => import("./pages/admin/AdminAlertsPage"));
@@ -141,6 +139,7 @@ export default function App() {
                     <Route index element={<DealerBidsPage />} />
                     <Route path="stock-search" element={<DealerStockSearchPage />} />
                     <Route path="interests" element={<DealerInterestsPage />} />
+                    <Route path="notifications" element={<NotificationsPage />} />
                     <Route path="profile" element={<DealerProfilePage />} />
                   </Route>
 
@@ -155,11 +154,11 @@ export default function App() {
                   >
                     <Route index element={<AdminOverviewPage />} />
                     <Route path="farmers" element={<AdminFarmersPage />} />
-                    <Route path="dealers" element={<AdminDealersPage />} />
+                    <Route path="dealers" element={<Navigate to="/admin/mandis?tab=dealers" replace />} />
                     <Route path="crops" element={<AdminCropsPage />} />
                     <Route path="mandis" element={<AdminMandisPage />} />
                     <Route path="prices" element={<AdminPricesPage />} />
-                    <Route path="import" element={<AdminImportPage />} />
+                    <Route path="import" element={<Navigate to="/admin" replace />} />
                     <Route path="verification" element={<AdminVerificationPage />} />
                     <Route path="anomalies" element={<AdminAnomaliesPage />} />
                     <Route path="alerts" element={<AdminAlertsPage />} />

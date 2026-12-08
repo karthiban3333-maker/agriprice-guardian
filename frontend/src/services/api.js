@@ -1,8 +1,11 @@
 import axios from "axios";
 
 const LONG_COMPUTE_PATHS = ["/api/advisor", "/api/predictions/generate", "/api/profit/calculate"];
+const OTP_PATHS = ["/api/auth/otp/send", "/api/auth/otp/verify"];
 
 const isLongComputeUrl = (url = "") => LONG_COMPUTE_PATHS.some((path) => url.includes(path));
+const isOtpUrl = (url = "") => OTP_PATHS.some((path) => url.includes(path));
+const isAdminUrl = (url = "") => url.includes("/api/admin");
 
 const resolveBaseUrl = () => {
   if (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) {
@@ -61,8 +64,10 @@ api.interceptors.request.use((config) => {
     );
   }
 
-  if (isLongComputeUrl(config.url)) {
+  if (isLongComputeUrl(config.url) || isOtpUrl(config.url)) {
     config.timeout = Math.max(config.timeout || 0, 60000);
+  } else if (isAdminUrl(config.url)) {
+    config.timeout = Math.max(config.timeout || 0, 45000);
   } else if (method === "get" && config.__retried) {
     config.timeout = 45000;
   }
@@ -110,15 +115,17 @@ api.interceptors.response.use(
       error.code === "ETIMEDOUT" ||
       (!error.response && error.message !== "OFFLINE_WRITE_BLOCKED");
 
-    // Retry every GET once with a 45-second timeout; retry long-compute calls once with 60s
+    // Retry once on timeout/network failure:
+    // - 60s for long compute or OTP send/verify (server may be waking up)
+    // - 45s for all admin requests and GET requests
     if (config && isTimeoutOrNetwork && !config.__retried) {
-      if (isLongComputeUrl(config.url)) {
+      if (isLongComputeUrl(config.url) || isOtpUrl(config.url)) {
         config.__retried = true;
         config.timeout = 60000;
         emitWaking(true);
         return api(config);
       }
-      if (method === "get") {
+      if (isAdminUrl(config.url) || method === "get") {
         config.__retried = true;
         config.timeout = 45000;
         emitWaking(true);

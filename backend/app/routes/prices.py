@@ -187,8 +187,12 @@ def compare_mandi_prices(
             {
                 "mandi_id": m.id,
                 "mandi_name": m.name,
+                "mandi_name_ta": m.name_ta,
                 "district": m.district,
                 "state": m.state,
+                "latitude": m.latitude,
+                "longitude": m.longitude,
+                "contact_phone": m.contact_phone,
                 "market_type": m.market_type,
                 "variety": latest.variety,
                 "price_date": latest.price_date.isoformat(),

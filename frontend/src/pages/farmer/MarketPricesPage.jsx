@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Mic, MicOff, MapPin, TrendingUp, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import {
+  Search,
+  Mic,
+  MicOff,
+  MapPin,
+  TrendingUp,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  Navigation,
+  PhoneCall,
+  Send,
+} from "lucide-react";
 import api, { getCachedData, setCachedData } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { usePreferences } from "../../context/PreferencesContext";
@@ -9,6 +22,7 @@ import { cropEmoji } from "../../utils/farmerHelpers";
 import {
   formatPerKg,
   localizeCropName,
+  localizeDistrict,
   localizeMandiName,
 } from "../../utils/i18n";
 import { Card } from "../../components/UI";
@@ -40,6 +54,7 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 export default function MarketPricesPage() {
   const { user } = useAuth();
   const { language, t } = usePreferences();
+  const navigate = useNavigate();
 
   const SpeechRecognition =
     typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -153,19 +168,25 @@ export default function MarketPricesPage() {
   const normalizedRows = useMemo(() => {
     // Prefer /api/prices/compare data when a specific crop chip is active and returned results
     if (selectedCropId && compareMarkets.length > 0) {
-      return compareMarkets.map((m) => ({
-        id: `${selectedCropId}-${m.mandi_id}`,
-        crop_id: selectedCropId,
-        crop_name: activeCropObj?.name || "",
-        crop_name_ta: activeCropObj?.name_ta || "",
-        mandi_id: m.mandi_id,
-        mandi_name: m.mandi_name,
-        district: m.district,
-        modal_price: m.modal_price,
-        net_return_per_quintal: m.net_return_per_quintal,
-        distance_km: m.straight_line_distance_km,
-        fromTransportCalc: true,
-      }));
+      return compareMarkets.map((m) => {
+        const mInfo = mandiCoordMap[m.mandi_id];
+        return {
+          id: `${selectedCropId}-${m.mandi_id}`,
+          crop_id: selectedCropId,
+          crop_name: activeCropObj?.name || "",
+          crop_name_ta: activeCropObj?.name_ta || "",
+          mandi_id: m.mandi_id,
+          mandi_name: m.mandi_name,
+          district: m.district,
+          latitude: m.latitude ?? mInfo?.latitude ?? null,
+          longitude: m.longitude ?? mInfo?.longitude ?? null,
+          contact_phone: m.contact_phone || mInfo?.contact_phone || null,
+          modal_price: m.modal_price,
+          net_return_per_quintal: m.net_return_per_quintal,
+          distance_km: m.straight_line_distance_km,
+          fromTransportCalc: true,
+        };
+      });
     }
 
     return latestRows
@@ -183,6 +204,9 @@ export default function MarketPricesPage() {
           mandi_id: r.mandi_id,
           mandi_name: r.mandi_name,
           district: r.district,
+          latitude: mInfo?.latitude ?? null,
+          longitude: mInfo?.longitude ?? null,
+          contact_phone: mInfo?.contact_phone || null,
           modal_price: r.modal_price,
           net_return_per_quintal: null,
           distance_km: dist,
@@ -267,33 +291,55 @@ export default function MarketPricesPage() {
     speakSentence(spoken, language);
   };
 
-  const toggleVoiceSearch = () => {
+  const toggleVoiceSearch = (overrideLang) => {
     if (!speechSupported) return;
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
       return;
     }
+    const startLang = overrideLang || (language === "en" ? "en-IN" : "ta-IN");
     const rec = new SpeechRecognition();
-    rec.lang = language === "en" ? "en-IN" : "ta-IN";
+    rec.lang = startLang;
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onstart = () => setListening(true);
     rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      setListening(false);
+      // Fallback from ta-IN to en-IN if browser lacks Tamil speech recognition
+      if (startLang === "ta-IN" && ev?.error === "language-not-supported") {
+        toggleVoiceSearch("en-IN");
+      }
+    };
     rec.onresult = (ev) => {
       const transcript = ev.results?.[0]?.[0]?.transcript || "";
       if (!transcript) return;
       const parsed = parsePriceSearchVoiceQuery(transcript, crops);
+      const lower = transcript.toLowerCase();
+      const matchedMandi = mandis.find((m) => {
+        const enName = (m.name || "").toLowerCase();
+        const taName = localizeMandiName(m.name, "ta").toLowerCase();
+        const dist = (m.district || "").toLowerCase();
+        return (
+          (enName && lower.includes(enName.split(" ")[0])) ||
+          (taName && lower.includes(taName.split(" ")[0])) ||
+          (dist && lower.includes(dist))
+        );
+      });
+
       const nextCropId = parsed.matchedCrop ? parsed.matchedCrop.id : selectedCropId;
       const nextSort = parsed.sortBy || sortBy;
-      const nextSearch = parsed.matchedCrop ? "" : parsed.searchText;
+      const nextSearch = matchedMandi
+        ? matchedMandi.name
+        : parsed.matchedCrop
+        ? ""
+        : parsed.searchText;
+
       if (parsed.matchedCrop) {
         setSelectedCropId(parsed.matchedCrop.id);
-        setSearchQuery("");
-      } else {
-        setSearchQuery(parsed.searchText);
       }
+      setSearchQuery(nextSearch);
       if (parsed.sortBy) {
         setSortBy(parsed.sortBy);
       }
@@ -337,33 +383,33 @@ export default function MarketPricesPage() {
         </div>
       )}
 
-      {/* Search bar + round Mic button at right end (hidden if unsupported) */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setShowAll(false);
-            }}
-            placeholder={t("pricesSearchPlaceholder")}
-            className="w-full min-h-[56px] pl-11 pr-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-900/15 dark:border-slate-700 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#238653]"
-          />
-        </div>
+      {/* Search bar with round Mic button inside it (hidden if unsupported) */}
+      <div className="relative flex items-center">
+        <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setShowAll(false);
+          }}
+          placeholder={t("pricesSearchPlaceholder")}
+          className={`w-full min-h-[56px] pl-11 ${
+            speechSupported ? "pr-16" : "pr-4"
+          } rounded-2xl bg-white dark:bg-slate-900 border-2 border-emerald-900/15 dark:border-slate-700 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#238653]`}
+        />
         {speechSupported && (
           <button
             type="button"
-            onClick={toggleVoiceSearch}
+            onClick={() => toggleVoiceSearch()}
             aria-label={t("voiceHelpAria")}
-            className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 shadow-sm transition-colors ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 shadow-sm transition-colors ${
               listening
                 ? "bg-red-600 text-white"
                 : "bg-[#174D35] hover:bg-[#238653] text-[#E7A83E]"
             }`}
           >
-            {listening ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+            {listening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
           </button>
         )}
       </div>
@@ -491,6 +537,7 @@ export default function MarketPricesPage() {
                       </p>
                       <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
                         {localizeCropName({ name: row.crop_name, name_ta: row.crop_name_ta }, language)}
+                        {row.district ? ` • ${localizeDistrict(row.district, language)}` : ""}
                         {" • "}
                         {row.distance_km !== null && row.distance_km !== undefined
                           ? t("kmAway", { km: row.distance_km })
@@ -510,6 +557,42 @@ export default function MarketPricesPage() {
                       {formatPerKg(row.modal_price, language)}
                     </p>
                   </div>
+                </div>
+
+                {/* LOCATION (Directions), CONTACT (if phone present), REQUEST */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-900/10">
+                  {row.latitude !== null && row.longitude !== null && (
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${row.latitude},${row.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#174D35] dark:text-emerald-200 text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-[#E8F3EA]"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      <span>{t("directionsLabel")}</span>
+                    </a>
+                  )}
+
+                  {row.contact_phone && (
+                    <a
+                      href={`tel:${row.contact_phone}`}
+                      className="min-h-[44px] px-3 rounded-xl bg-[#174D35] text-white text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-[#238653]"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" />
+                      <span>{t("callDealer")}</span>
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(`/farmer/sell?crop_id=${row.crop_id}&mandi_id=${row.mandi_id}`)
+                    }
+                    className="ml-auto min-h-[44px] px-4 rounded-xl bg-[#E7A83E] text-[#1D2B24] text-xs font-extrabold inline-flex items-center gap-1.5 hover:bg-amber-400"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{t("pricesSellRequestBtn")}</span>
+                  </button>
                 </div>
               </Card>
             );

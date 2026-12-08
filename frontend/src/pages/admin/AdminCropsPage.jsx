@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminCropsPage() {
   const { showToast } = useToast();
@@ -79,7 +79,7 @@ export default function AdminCropsPage() {
     }
   };
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadCrops} />;
 
   return (
@@ -175,9 +175,8 @@ export default function AdminCropsPage() {
                 </td>
                 <td className="px-4 py-3">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                      c.is_active ? "bg-[#E8F3EA] text-[#174D35]" : "bg-slate-100 text-slate-500"
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${c.is_active ? "bg-[#E8F3EA] text-[#174D35]" : "bg-slate-100 text-slate-500"
+                      }`}
                   >
                     {c.is_active ? "Active" : "Inactive"}
                   </span>

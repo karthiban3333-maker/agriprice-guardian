@@ -1,17 +1,29 @@
 import React, { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import api from "../../services/api";
-import { Card, LoadingState } from "../../components/UI";
+import { getErrorMessage } from "../../utils/format";
+import { Card, SkeletonDashboard, ErrorState } from "../../components/UI";
 
 export default function AdminReportsPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadReports = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.get("/api/admin/dashboard");
+      setStats(res.data);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    api.get("/api/admin/dashboard").then((res) => {
-      setStats(res.data);
-      setLoading(false);
-    });
+    loadReports();
   }, []);
 
   const exportVerifiedPricesCSV = async () => {
@@ -31,7 +43,8 @@ export default function AdminReportsPage() {
     URL.revokeObjectURL(url);
   };
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
+  if (error) return <ErrorState message={error} onRetry={loadReports} />;
 
   return (
     <div className="space-y-6">

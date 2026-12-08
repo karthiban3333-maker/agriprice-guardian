@@ -35,6 +35,12 @@ export function formatDate(dateStr, lang) {
   });
 }
 
+export function toWhatsAppNumber(phone) {
+  const digits = String(phone || "").replace(/\D+/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
 export function getErrorMessage(err, fallbackLang) {
   const activeLang =
     fallbackLang === "ta" || fallbackLang === "en"

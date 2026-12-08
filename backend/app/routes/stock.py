@@ -209,6 +209,9 @@ def delete_stock(
 @router.get("/api/matching/best-buyers")
 def get_best_buyers_for_stock(
     stock_id: str = Query(..., description="FarmerStock ID to find matched dealer buy bids"),
+    sort: str = Query("profit", pattern="^(profit|distance)$"),
+    limit: int = Query(5, ge=1, le=50),
+    preferred_mandi_id: Optional[str] = Query(None, description="Optional mandi ID to prioritize first"),
     current_user: Profile = Depends(require_farmer),
     db: Session = Depends(get_db),
 ):
@@ -276,9 +279,11 @@ def get_best_buyers_for_stock(
                 "business_name": dealer.business_name,
                 "mandi_id": mandi.id,
                 "mandi_name": mandi.name,
+                "mandi_name_ta": mandi.name_ta,
                 "mandi_district": mandi.district,
                 "mandi_latitude": mandi.latitude,
                 "mandi_longitude": mandi.longitude,
+                "mandi_contact_phone": getattr(mandi, "contact_phone", None),
                 "crop_name": bid_crop.name,
                 "crop_name_ta": bid_crop.name_ta,
                 "price_per_quintal": eff_price,
@@ -294,16 +299,44 @@ def get_best_buyers_for_stock(
                 "interest_id": rel_interest.id if rel_interest else None,
                 "interest_status": rel_interest.status if rel_interest else None,
                 "interest_initiator": rel_interest.initiator if rel_interest else None,
+                "token_no": rel_interest.token_no if is_accepted else None,
+                "slot_date": rel_interest.slot_date.isoformat() if (is_accepted and rel_interest.slot_date) else None,
+                "slot_label": rel_interest.slot_label if is_accepted else None,
+                "quality_status": getattr(rel_interest, "quality_status", None) if rel_interest else None,
+                "final_grade": getattr(rel_interest, "final_grade", None) if rel_interest else None,
+                "final_price": getattr(rel_interest, "final_price", None) if rel_interest else None,
                 "dealer_phone": dealer_user.phone if is_accepted else None,
                 **metrics,
             }
         )
 
-    buyers.sort(key=lambda b: b["estimated_net_return"], reverse=True)
+    if sort == "distance":
+        buyers.sort(
+            key=lambda b: (
+                0 if (preferred_mandi_id and b["mandi_id"] == preferred_mandi_id) else 1,
+                b.get("distance_km") if b.get("distance_km") is not None else 999999.0,
+                -float(b.get("estimated_net_return") or 0.0),
+            )
+        )
+    else:
+        buyers.sort(
+            key=lambda b: (
+                0 if (preferred_mandi_id and b["mandi_id"] == preferred_mandi_id) else 1,
+                -float(b.get("estimated_net_return") or 0.0),
+            )
+        )
+
+    total_matches = len(buyers)
+    top_buyers = buyers[:limit]
+    for idx, b in enumerate(top_buyers, start=1):
+        b["rank"] = idx
+
     return {
         "stock": _to_stock_out(db, stock),
-        "total_matches": len(buyers),
-        "buyers": buyers,
+        "total_matches": total_matches,
+        "sort": sort,
+        "limit": limit,
+        "buyers": top_buyers,
     }
 
 

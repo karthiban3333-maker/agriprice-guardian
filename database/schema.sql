@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS public.mandis (
     latitude DOUBLE PRECISION NOT NULL,
     longitude DOUBLE PRECISION NOT NULL,
     market_type TEXT NOT NULL DEFAULT 'Regulated Mandi',
+    contact_phone TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (name, district, state)

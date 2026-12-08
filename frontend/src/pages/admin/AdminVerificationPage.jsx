@@ -3,7 +3,7 @@ import { CheckCircle2, XCircle, Edit3 } from "lucide-react";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { formatINR, formatDate, getErrorMessage } from "../../utils/format";
-import { Card, LoadingState, ErrorState, EmptyState } from "../../components/UI";
+import { Card, SkeletonDashboard, ErrorState, EmptyState } from "../../components/UI";
 
 export default function AdminVerificationPage() {
   const { showToast } = useToast();
@@ -54,7 +54,7 @@ export default function AdminVerificationPage() {
     });
   };
 
-  if (loading) return <LoadingState />;
+  if (loading) return <SkeletonDashboard />;
   if (error) return <ErrorState message={error} onRetry={loadPending} />;
 
   return (

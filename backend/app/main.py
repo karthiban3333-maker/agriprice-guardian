@@ -62,6 +62,10 @@ def _ensure_local_sqlite_schema() -> None:
             if "photo_required" not in stock_cols:
                 conn.exec_driver_sql("ALTER TABLE farmer_stocks ADD COLUMN photo_required BOOLEAN NOT NULL DEFAULT 0")
 
+        mandi_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(mandis)").fetchall()}
+        if mandi_cols and "contact_phone" not in mandi_cols:
+            conn.exec_driver_sql("ALTER TABLE mandis ADD COLUMN contact_phone VARCHAR(30)")
+
         int_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(interests)").fetchall()}
         if int_cols:
             if "token_no" not in int_cols:

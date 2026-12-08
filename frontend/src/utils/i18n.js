@@ -235,6 +235,15 @@ export const MESSAGES = {
     pricesVoiceResultSpoken: "{crop} அதிக விலை {mandi} சந்தையில் ஒரு கிலோ {price} ரூபாய்.",
     pricesVoiceNoMatch: "அந்த பயிர் விலை இப்போது கிடைக்கவில்லை.",
     pricesDistanceUnknown: "தூரம் இல்லை",
+    pricesSellRequestBtn: "விற்க கோரிக்கை",
+    directionsLabel: "வழி",
+
+    // Notification Bell
+    notifBellAria: "அறிவிப்புகள்",
+    notifMarkAllRead: "எல்லாம் படித்தேன்",
+    notifViewAll: "அனைத்தும் பார்",
+    notifEmptyShort: "புதிய அறிவிப்புகள் இல்லை",
+    notifTokenTapHint: "டோக்கன் விவரம் காண தட்டவும்",
 
     // Sell Wizard (/farmer/sell)
     sellHeaderTitle: "பயிர் விற்க",
@@ -278,6 +287,15 @@ export const MESSAGES = {
     sellNeedAccountContinue: "வாங்குபவருக்கு அனுப்ப உங்கள் மொபைல் எண்ணை உறுதி செய்யவும். உங்கள் படம் பாதுகாப்பாக உள்ளது.",
     sellVoicePromptCrop: "என்ன பயிர் விற்க வேண்டும்? சொல்லுங்கள் அல்லது தட்டுங்கள்.",
     sellVoicePromptQty: "எவ்வளவு கிலோ? எண்களைச் சொல்லுங்கள் அல்லது தட்டுங்கள்.",
+    sellSortProfit: "அதிக லாபம்",
+    sellSortNearby: "அருகில்",
+    sellBestBadgeNum1: "⭐ #1 சிறந்தது",
+    sellMinGradeLabel: "குறைந்த தரம்:",
+    sellValidUntilLabel: "செல்லுபடி:",
+    sellPhoneLockedNote: "🔒 ஏற்றதும் எண் தெரியும",
+    sellSendRequestBtn: "கோரிக்கை அனுப்பு",
+    sellRequestSentBtn: "✅ அனுப்பப்பட்டது",
+    sellTopCountTitle: "சிறந்த {count} வாங்குபவர்கள்",
 
     // Auth & Save Account Modal
     farmerLoginTitle: "விவசாயி உள்நுழைவு",
@@ -306,6 +324,9 @@ export const MESSAGES = {
     loginSuccessToast: "வணக்கம்! வெற்றிகரமாக உள்நுழைந்துள்ளீர்கள்.",
     accountReadyToast: "வணக்கம்! உங்கள் கணக்கு தயார்.",
     otpEnterForPhone: "{phone} எண்ணிற்கு அனுப்பப்பட்ட 6-இலக்க OTP-ஐ உள்ளிடவும்:",
+    otpDemoHint: "டெமோ OTP: {otp}",
+    otpResendIn: "மீண்டும் OTP ({sec}வி)",
+    otpDeliveryFailed: "OTP SMS அனுப்ப முடியவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்.",
 
     // Public Navbar & Landing
     navAbout: "தளத்தை பற்றி",
@@ -567,6 +588,15 @@ export const MESSAGES = {
     pricesVoiceResultSpoken: "Highest price for {crop} is {price} rupees per kg at {mandi}.",
     pricesVoiceNoMatch: "Could not find a price for that crop right now.",
     pricesDistanceUnknown: "Distance unavailable",
+    pricesSellRequestBtn: "Sell Request",
+    directionsLabel: "Directions",
+
+    // Notification Bell
+    notifBellAria: "Notifications",
+    notifMarkAllRead: "Mark all read",
+    notifViewAll: "View all",
+    notifEmptyShort: "No new notifications",
+    notifTokenTapHint: "Tap to view pickup token",
 
     // Sell Wizard (/farmer/sell)
     sellHeaderTitle: "Sell Your Crop",
@@ -610,6 +640,15 @@ export const MESSAGES = {
     sellNeedAccountContinue: "Verify your mobile number to send to the buyer. Your crop photo will be kept automatically.",
     sellVoicePromptCrop: "Which crop do you want to sell? Tap a crop or speak its name.",
     sellVoicePromptQty: "How many kilograms? Tap a quick weight or say the number.",
+    sellSortProfit: "Highest profit",
+    sellSortNearby: "Closest",
+    sellBestBadgeNum1: "⭐ #1 Best",
+    sellMinGradeLabel: "Min grade:",
+    sellValidUntilLabel: "Valid until:",
+    sellPhoneLockedNote: "🔒 Phone revealed after accept",
+    sellSendRequestBtn: "Send Request",
+    sellRequestSentBtn: "✅ Sent",
+    sellTopCountTitle: "Top {count} matching dealers",
 
     // Auth & Save Account Modal
     farmerLoginTitle: "Farmer Login",
@@ -638,6 +677,9 @@ export const MESSAGES = {
     loginSuccessToast: "Welcome! Signed in successfully.",
     accountReadyToast: "Welcome! Your account is ready.",
     otpEnterForPhone: "Enter the 6-digit OTP sent to {phone}:",
+    otpDemoHint: "Demo OTP: {otp}",
+    otpResendIn: "Resend ({sec}s)",
+    otpDeliveryFailed: "Could not send OTP SMS right now. Please try again.",
 
     // Public Navbar & Landing
     navAbout: "About Platform",
@@ -938,10 +980,17 @@ export function translateApiError(err, lang = "ta") {
   if (code === "auth/billing-not-enabled" || detailLower.includes("billing-not-enabled")) {
     return translate(safeLang, "errBillingNotEnabled");
   }
-  if (code === "auth/invalid-phone-number" || detailLower.includes("invalid-phone-number")) {
+  if (
+    code === "SMS_DELIVERY_FAILED" ||
+    detailLower.includes("deliver otp") ||
+    err?.response?.status === 502
+  ) {
+    return translate(safeLang, "otpDeliveryFailed");
+  }
+  if (code === "auth/invalid-phone-number" || detailLower.includes("invalid-phone-number") || detailLower.includes("10-digit mobile")) {
     return translate(safeLang, "errInvalidPhone");
   }
-  if (code === "auth/too-many-requests" || detailLower.includes("too-many-requests")) {
+  if (code === "auth/too-many-requests" || detailLower.includes("too-many-requests") || detailLower.includes("too many otp")) {
     return translate(safeLang, "errTooManyRequests");
   }
   if (code === "auth/invalid-app-credential" || detailLower.includes("invalid-app-credential")) {
@@ -950,7 +999,7 @@ export function translateApiError(err, lang = "ta") {
   if (code === "auth/captcha-check-failed" || detailLower.includes("captcha")) {
     return translate(safeLang, "errCaptchaFailed");
   }
-  if (code === "auth/code-expired" || detailLower.includes("otp expired")) {
+  if (code === "auth/code-expired" || detailLower.includes("otp expired") || detailLower.includes("has expired")) {
     return translate(safeLang, "errOtpExpired");
   }
   if (

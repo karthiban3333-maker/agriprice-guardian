@@ -108,6 +108,7 @@ def get_nearby_mandis(
                 "latitude": m.latitude,
                 "longitude": m.longitude,
                 "market_type": m.market_type,
+                "contact_phone": m.contact_phone,
                 "straight_line_distance_km": dist_km,
                 "crop_id": latest_price.crop_id if latest_price else crop_id,
                 "crop_name": crop_name,

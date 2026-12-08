@@ -16,8 +16,16 @@ export default function DealerLoginPage() {
   const [pinCode, setPinCode] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [demoOtpHint, setDemoOtpHint] = useState("");
+  const [resendSec, setResendSec] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  React.useEffect(() => {
+    if (resendSec <= 0) return undefined;
+    const t = window.setTimeout(() => setResendSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendSec]);
 
   const handlePinLogin = async (e) => {
     e.preventDefault();
@@ -39,12 +47,15 @@ export default function DealerLoginPage() {
   };
 
   const handleSendOtp = async () => {
+    if (resendSec > 0 || !phone.trim()) return;
     setError("");
     setSubmitting(true);
     try {
-      await sendOtp(phone, "login");
+      const res = await sendOtp(phone, "login");
       setOtpSent(true);
-      showToast("OTP sent! Check server console or Demo OTP.");
+      setResendSec(30);
+      setDemoOtpHint(res?.demo_mode ? String(res.demo_otp || "123456") : "");
+      showToast("OTP sent!");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -180,24 +191,32 @@ export default function DealerLoginPage() {
                   <button
                     type="button"
                     onClick={handleSendOtp}
-                    disabled={submitting || !phone.trim()}
-                    className="min-h-[46px] px-4 rounded-xl bg-[#174D35] text-white text-xs font-bold"
+                    disabled={submitting || !phone.trim() || resendSec > 0}
+                    className="min-h-[46px] px-4 rounded-xl bg-[#174D35] text-white text-xs font-bold disabled:opacity-60"
                   >
-                    Send OTP
+                    {otpSent ? (resendSec > 0 ? `Resend (${resendSec}s)` : "Resend OTP") : "Send OTP"}
                   </button>
                 </div>
               </div>
               {otpSent && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">6-Digit OTP</label>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">6-Digit OTP</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
                     required
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="6-digit OTP"
                     className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-200 text-center text-base font-bold tracking-widest"
                   />
+                  {demoOtpHint && (
+                    <p className="text-xs font-bold text-[#174D35] bg-[#E8F3EA] px-3 py-1.5 rounded-xl">
+                      Demo OTP / டெமோ OTP: {demoOtpHint}
+                    </p>
+                  )}
                 </div>
               )}
               <button

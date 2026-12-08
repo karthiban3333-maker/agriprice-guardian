@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Sprout, Loader2, Phone, KeyRound, Sparkles, ArrowLeft } from "lucide-react";
+import { Sprout, Loader2, Phone, KeyRound, Sparkles, ArrowLeft, RefreshCw } from "lucide-react";
 import PublicNavbar from "../../components/PublicNavbar";
 import LanguageToggleButton from "../../components/LanguageToggleButton";
 import SpeakButton from "../../components/SpeakButton";
@@ -8,10 +8,9 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { usePreferences } from "../../context/PreferencesContext";
 import { getErrorMessage } from "../../utils/format";
-import { confirmFirebaseOtp, startFirebasePhoneOtp } from "../../services/firebase";
 
 export default function FarmerLoginPage() {
-  const { loginWithFirebasePhone, loginWithPin } = useAuth();
+  const { sendOtp, verifyOtp, loginWithPin } = useAuth();
   const { showToast } = useToast();
   const { language, t } = usePreferences();
   const navigate = useNavigate();
@@ -21,9 +20,23 @@ export default function FarmerLoginPage() {
   const [pinCode, setPinCode] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
-  const [confirmationResult, setConfirmationResult] = useState(null);
+  const [demoOtpHint, setDemoOtpHint] = useState("");
+  const [resendSec, setResendSec] = useState(0);
+  const [waking, setWaking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onWaking = (ev) => setWaking(Boolean(ev.detail));
+    window.addEventListener("apg:server-waking", onWaking);
+    return () => window.removeEventListener("apg:server-waking", onWaking);
+  }, []);
+
+  useEffect(() => {
+    if (resendSec <= 0) return undefined;
+    const timer = window.setTimeout(() => setResendSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSec]);
 
   const helpText =
     mode === "otp"
@@ -51,12 +64,14 @@ export default function FarmerLoginPage() {
   };
 
   const handleSendOtp = async () => {
+    if (!phone.trim() || resendSec > 0) return;
     setError("");
     setSubmitting(true);
     try {
-      const confirmation = await startFirebasePhoneOtp(phone, "apg-login-recaptcha", language);
-      setConfirmationResult(confirmation);
+      const res = await sendOtp(phone, "login");
       setOtpSent(true);
+      setResendSec(30);
+      setDemoOtpHint(res?.demo_mode ? String(res.demo_otp || "123456") : "");
       showToast(t("otpSentToast"));
     } catch (err) {
       setError(getErrorMessage(err, language));
@@ -70,8 +85,7 @@ export default function FarmerLoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      const { idToken } = await confirmFirebaseOtp(confirmationResult, otpCode);
-      const user = await loginWithFirebasePhone({ id_token: idToken, preferred_language: language });
+      const user = await verifyOtp({ phone, otp: otpCode.trim(), preferred_language: language });
       showToast(t("loginSuccessToast"));
       navigateByRole(user);
     } catch (err) {
@@ -148,8 +162,22 @@ export default function FarmerLoginPage() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
-              {error}
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 flex items-center justify-between gap-2">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={mode === "otp" && !otpSent ? handleSendOtp : () => setError("")}
+                className="px-2.5 py-1 rounded-lg bg-white border border-red-200 text-red-700 font-extrabold shrink-0 inline-flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" /> {t("retry")}
+              </button>
+            </div>
+          )}
+
+          {submitting && waking && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#E7A83E] shrink-0" />
+              <span>{t("serverWaking")}</span>
             </div>
           )}
 
@@ -171,41 +199,51 @@ export default function FarmerLoginPage() {
                   />
                   <button
                     type="button"
-                    disabled={submitting || !phone.trim()}
+                    disabled={submitting || !phone.trim() || resendSec > 0}
                     onClick={handleSendOtp}
                     className="min-h-[56px] px-4 rounded-2xl bg-[#174D35] text-white text-xs font-extrabold hover:bg-[#238653] disabled:opacity-60 shrink-0"
                   >
-                    {otpSent ? t("resendOtp") : t("sendOtp")}
+                    {otpSent
+                      ? resendSec > 0
+                        ? t("otpResendIn", { sec: resendSec })
+                        : t("resendOtp")
+                      : t("sendOtp")}
                   </button>
                 </div>
               </div>
 
               {otpSent && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
                     {t("otp6DigitLabel")}
                   </label>
                   <input
                     type="text"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
                     required
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="123456"
                     className="w-full min-h-[56px] px-4 rounded-2xl border-2 border-[#238653] dark:bg-slate-800 text-center text-xl font-extrabold tracking-widest"
                   />
+                  {demoOtpHint && (
+                    <p className="text-xs font-bold text-[#174D35] dark:text-emerald-300 bg-[#E8F3EA] dark:bg-emerald-950/60 px-3 py-1.5 rounded-xl">
+                      {t("otpDemoHint", { otp: demoOtpHint })}
+                    </p>
+                  )}
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={submitting || !otpSent}
+                disabled={submitting || !otpSent || otpCode.trim().length < 6}
                 className="w-full min-h-[56px] rounded-2xl bg-[#238653] text-white font-extrabold text-base hover:bg-[#174D35] disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <Phone className="w-5 h-5" />}
                 <span>{t("verifyAndLogin")}</span>
               </button>
-              <div id="apg-login-recaptcha" />
             </form>
           ) : (
             <form onSubmit={handlePinLogin} className="space-y-4">

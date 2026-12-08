@@ -249,10 +249,32 @@ def update_mandi(
     if not mandi:
         raise HTTPException(status_code=404, detail="Mandi not found.")
     for k, v in payload.model_dump(exclude_unset=True).items():
+        if k == "contact_phone":
+            v = (v or "").strip() or None
         setattr(mandi, k, v)
     db.commit()
     db.refresh(mandi)
     return mandi
+
+
+@router.delete("/mandis/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_mandi(
+    id: str,
+    current_admin: Profile = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    mandi = db.query(Mandi).filter(Mandi.id == id).first()
+    if not mandi:
+        raise HTTPException(status_code=404, detail="Mandi not found.")
+    linked_dealers = db.query(DealerProfile).filter(DealerProfile.mandi_id == id).count()
+    if linked_dealers > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete mandi while registered dealers are linked to it. Deactivate it instead.",
+        )
+    db.delete(mandi)
+    db.commit()
+    return None
 
 
 @router.get("/prices", response_model=List[MarketPriceOut])

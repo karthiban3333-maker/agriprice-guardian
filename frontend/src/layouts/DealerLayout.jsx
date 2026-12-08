@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { getT } from "../utils/i18n";
+import NotificationBell from "../components/NotificationBell";
 
 export default function DealerLayout() {
   const { user, logout, updateProfile } = useAuth();
@@ -136,9 +137,12 @@ export default function DealerLayout() {
               </p>
             </div>
           </div>
-          <span className="hidden sm:inline-flex px-3 py-1 rounded-full bg-[#E8F3EA] text-[#174D35] text-xs font-bold">
-            Mandi Dealer
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <NotificationBell role="dealer" />
+            <span className="hidden sm:inline-flex px-3 py-1 rounded-full bg-[#E8F3EA] text-[#174D35] text-xs font-bold">
+              Mandi Dealer
+            </span>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
